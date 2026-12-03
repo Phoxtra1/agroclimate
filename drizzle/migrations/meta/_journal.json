@@ -50,6 +50,13 @@
       "when": 1793773353947,
       "tag": "0006_scan_results_and_satellite_live_observations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796326882280,
+      "tag": "0007_tighten_permissive_policies",
+      "breakpoints": true
     }
   ]
 }
