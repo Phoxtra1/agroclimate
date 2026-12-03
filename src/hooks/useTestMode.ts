@@ -100,7 +100,12 @@ export function useTestMode() {
       });
       if (error || data?.error || !data?.state) {
         await load();
-        throw new Error(data?.error || error?.message || "Could not update Test Mode");
+        let detail: string | undefined = data?.error;
+        const ctx = (error as { context?: Response } | null)?.context;
+        if (!detail && ctx && typeof ctx.json === "function") {
+          detail = await ctx.json().then((b: { error?: string }) => b?.error).catch(() => undefined);
+        }
+        throw new Error(detail || error?.message || "Could not update Test Mode");
       }
       const confirmedState = data.state as TestModeState;
       apply(confirmedState);
