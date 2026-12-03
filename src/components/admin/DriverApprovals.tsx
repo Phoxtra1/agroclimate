@@ -1,3 +1,4 @@
+import { functionErrorMessage } from "@/lib/functionError";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -21,7 +22,7 @@ export function useDriverApprovals() {
         body: { action: "list" },
       });
       if (fnError || data?.error) {
-        setError(data?.error || fnError?.message || "Driver registrations could not be loaded.");
+        setError((await functionErrorMessage(fnError, data)) || "Driver registrations could not be loaded.");
         setDrivers([]);
       } else {
         setError(null);
@@ -64,7 +65,7 @@ export function useDriverApprovals() {
       body: { action, driver_id: driverId, reason },
     });
     if (fnError || data?.error) {
-      toast.error(data?.error || "Action failed");
+      toast.error((await functionErrorMessage(fnError, data)) || "Action failed");
       return false;
     }
     toast.success(action === "message" ? "Message sent to driver" : `Driver ${action.replace("_", " ")}`);
@@ -78,7 +79,7 @@ export function useDriverApprovals() {
       body: { action: "license_url", driver_id: driverId },
     });
     if (fnError || data?.error || !data?.url) {
-      toast.error(data?.error || "Document could not be opened.");
+      toast.error((await functionErrorMessage(fnError, data)) || "Document could not be opened.");
       return;
     }
     window.open(data.url as string, "_blank", "noopener,noreferrer");

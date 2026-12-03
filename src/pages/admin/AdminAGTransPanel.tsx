@@ -1,3 +1,4 @@
+import { functionErrorMessage } from "@/lib/functionError";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -154,7 +155,7 @@ export default function AdminAGTransPanel() {
                     const { data, error } = await supabase.functions.invoke("admin-agtrans-drivers", {
                       body: { action: "license_url", driver_id: selectedDriver.id },
                     });
-                    if (error || data?.error || !data?.url) { toast.error(data?.error || "Document could not be opened."); return; }
+                    if (error || data?.error || !data?.url) { toast.error((await functionErrorMessage(error, data)) || "Document could not be opened."); return; }
                     window.open(data.url as string, "_blank", "noopener,noreferrer");
                   }}>License / Document</button>
                 </p>
