@@ -1444,8 +1444,8 @@ export default function Satellite() {
               onPickNavPoint={(point) => void handlePickNavPoint(point)}
             />
 
-            <GeoFeaturesMapLayer onSelect={handleInspectMapLocation} />
-            <PortsMapLayer enabled={portsLayerEnabled} onResults={setMappedPorts} onSelect={handleSelectPort} />
+            <GeoFeaturesMapLayer onSelect={handleInspectMapLocation} interactive={!navPickMode} />
+            <PortsMapLayer enabled={portsLayerEnabled} onResults={setMappedPorts} onSelect={handleSelectPort} interactive={!navPickMode} />
             {maritimeEvents.map((event) => (
               <CircleMarker key={`maritime-sos-${event.id}`} center={[event.lat, event.lon]} interactive={!navPickMode}
                 radius={event.status === "BROADCAST" ? 10 : 8}
@@ -1605,7 +1605,7 @@ export default function Satellite() {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => setTravelMode(m.id as TravelMode)}
+                      onClick={() => { setTravelMode(m.id as TravelMode); setRouteData(null); setOfflineRouteInfo(null); setIsNavigating(false); }}
                       className={`flex flex-col items-center gap-0.5 rounded py-1 text-[10px] transition ${
                         travelMode === m.id
                           ? "bg-sky-600 text-white font-bold"
@@ -1628,10 +1628,11 @@ export default function Satellite() {
                   <input
                     type="text"
                     value={navStartText}
-                    onChange={(e) => { navPickRequestRef.current += 1; setNavStartText(e.target.value); setNavStartPoint(null); setRouteStartSuggestions([]); }}
-                    placeholder="Origin or click 'Set A' on map"
+                    onChange={(e) => { navPickRequestRef.current += 1; setNavStartText(e.target.value); setNavStartPoint(null); setRouteStartSuggestions([]); setRouteData(null); setOfflineRouteInfo(null); setIsNavigating(false); }}
+                    placeholder="Origin, GPS or map point"
                     className="h-8 flex-1 rounded border border-slate-800 bg-slate-900/90 px-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none"
                   />
+                  <button type="button" onClick={handleSetGpsOrigin} title="Use current device GPS as origin" className="rounded px-2 py-1 text-[10px] border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200">GPS</button>
                   <button
                     type="button"
                     onClick={() => setNavPickMode(navPickMode === "start" ? null : "start")}
@@ -1644,7 +1645,16 @@ export default function Satellite() {
                     {navPickMode === "start" ? "Click map…" : "Pick on map"}
                   </button>
                 </div>
-
+                {routeStartSuggestions.length > 0 && (
+                  <div className="ml-6 max-h-32 overflow-y-auto rounded border border-slate-700 bg-slate-950">
+                    {routeStartSuggestions.map((result) => (
+                      <button key={result.placeId} type="button" onClick={() => chooseRouteSuggestion(result, "start")} className="block w-full border-b border-slate-800 p-2 text-left hover:bg-slate-800">
+                        <span className="block font-semibold text-slate-200">{result.name}</span>
+                        <span className="block text-[10px] text-slate-400">{result.displayName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 font-bold text-white text-[10px]">
                     B
@@ -1652,7 +1662,7 @@ export default function Satellite() {
                   <input
                     type="text"
                     value={navEndText}
-                    onChange={(e) => { navPickRequestRef.current += 1; setNavEndText(e.target.value); setNavEndPoint(null); setRouteEndSuggestions([]); }}
+                    onChange={(e) => { navPickRequestRef.current += 1; setNavEndText(e.target.value); setNavEndPoint(null); setRouteEndSuggestions([]); setRouteData(null); setOfflineRouteInfo(null); setIsNavigating(false); }}
                     placeholder="Destination or click 'Pick on map'"
                     className="h-8 flex-1 rounded border border-slate-800 bg-slate-900/90 px-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none"
                   />
@@ -1668,6 +1678,16 @@ export default function Satellite() {
                     {navPickMode === "end" ? "Click map…" : "Pick on map"}
                   </button>
                 </div>
+                {routeEndSuggestions.length > 0 && (
+                  <div className="ml-6 max-h-32 overflow-y-auto rounded border border-slate-700 bg-slate-950">
+                    {routeEndSuggestions.map((result) => (
+                      <button key={result.placeId} type="button" onClick={() => chooseRouteSuggestion(result, "end")} className="block w-full border-b border-slate-800 p-2 text-left hover:bg-slate-800">
+                        <span className="block font-semibold text-slate-200">{result.name}</span>
+                        <span className="block text-[10px] text-slate-400">{result.displayName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {navPickMode && (
