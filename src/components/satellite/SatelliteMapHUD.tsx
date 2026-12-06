@@ -124,7 +124,7 @@ export function createStationHudIcon(station: StationNode, isSelected: boolean) 
   });
 }
 
-// Vehicle Marker Icon for simulated real-time navigation
+// Live GPS vehicle marker. Position and heading must come from browser GPS, not a timer simulation.
 export function createVehicleNavIcon(headingDeg: number = 0) {
   const html = `
     <div style="
@@ -238,11 +238,13 @@ export function StrategicCorridorOverlay({
   stations,
   selectedStationId,
   onSelectStation,
+  interactive = true,
 }: {
   corridorLine: [number, number][];
   stations: StationNode[];
   selectedStationId: string;
   onSelectStation: (station: StationNode) => void;
+  interactive?: boolean;
 }) {
   return (
     <>
@@ -286,6 +288,7 @@ export function StrategicCorridorOverlay({
             key={station.id}
             position={[station.lat, station.lon]}
             icon={icon}
+            interactive={interactive}
             eventHandlers={{
               click: () => onSelectStation(station),
             }}

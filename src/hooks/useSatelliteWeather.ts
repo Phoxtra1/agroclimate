@@ -28,7 +28,7 @@ export function useSatelliteWeather(lat: number, lon: number) {
         if (failure || data?.error) throw new Error(data?.error || "Weather is unavailable for this location.");
         nextFetchAt = Math.max(Date.now() + 10 * 60 * 1000, Date.parse(data?.retryAt || "") || 0);
         if (data?.status === "unavailable") throw new Error(data.message || "Weather is unavailable for this location.");
-        const result = parseSatelliteWeather(data);
+        const result = parseSatelliteWeather(data, { lat, lon });
         if (!active || id !== request) return;
         if (cache.size >= 50) cache.clear();
         cache.set(key, result);

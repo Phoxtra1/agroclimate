@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { searchPlaces, reverseGeocode, calculateRoute } from "../services/satellite/navigation";
+import { searchPlaces, reverseGeocode, calculateRoute, getRouteProgress, type RouteData } from "../services/satellite/navigation";
 import { STRATEGIC_BOARDS } from "../services/satellite/stations";
 
 describe("Satellite Strategic Stations & Boards", () => {
@@ -125,10 +125,44 @@ describe("Satellite Navigation & Geocoding Service", () => {
     );
 
     expect(route.distanceKm).toBe(145.0);
-    expect(route.durationMinutes).toBeGreaterThan(0);
+    expect(route.durationMinutes).toBe(120);
+    expect(route.trafficAware).toBe(false);
+    expect(route.modeNote).toContain("Freight restrictions");
     expect(route.geometry.length).toBe(2);
     expect(route.steps.length).toBe(2);
     expect(route.steps[0].instruction).toContain("Depart");
     expect(route.startAddress).toBe("Tema Harbour");
+  });
+});
+
+
+describe("Live route GPS progress", () => {
+  const route: RouteData = {
+    distanceKm: 2.2,
+    durationMinutes: 5,
+    geometry: [[5.6000, -0.1800], [5.6050, -0.1800], [5.6100, -0.1800], [5.6150, -0.1800]],
+    steps: [
+      { instruction: "Start", distanceMeters: 500, durationSeconds: 60, name: "Road A", maneuverType: "depart", location: [-0.1800, 5.6000] },
+      { instruction: "Turn right", distanceMeters: 900, durationSeconds: 120, name: "Road B", maneuverType: "turn", location: [-0.1800, 5.6100] },
+      { instruction: "Arrive", distanceMeters: 0, durationSeconds: 0, name: "Destination", maneuverType: "arrive", location: [-0.1800, 5.6150] },
+    ],
+    startAddress: "Origin",
+    endAddress: "Destination",
+    provider: "OSRM / OpenStreetMap road network",
+    trafficAware: false,
+    modeNote: null,
+  };
+
+  it("matches a device GPS fix to the route and advances the active turn", () => {
+    const progress = getRouteProgress(route, { lat: 5.611, lon: -0.180 });
+    expect(progress.distanceFromRouteMeters).toBeLessThan(25);
+    expect(progress.stepIndex).toBe(1);
+    expect(progress.progressPercent).toBeGreaterThan(40);
+    expect(progress.remainingDistanceKm).toBeGreaterThan(0);
+  });
+
+  it("reports off-route distance instead of silently snapping an inaccurate GPS fix", () => {
+    const progress = getRouteProgress(route, { lat: 5.611, lon: -0.178 });
+    expect(progress.distanceFromRouteMeters).toBeGreaterThan(100);
   });
 });

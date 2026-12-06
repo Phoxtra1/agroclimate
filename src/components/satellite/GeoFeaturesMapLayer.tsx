@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 interface Props {
   onSelect?: (point: GeoPoint, label: string) => void;
+  interactive?: boolean;
 }
 
 const featureColors: Record<string, string> = {
@@ -44,7 +45,7 @@ function FeaturePopup({ feature }: { feature: GeoFeatureRecord }) {
   );
 }
 
-export function GeoFeaturesMapLayer({ onSelect }: Props) {
+export function GeoFeaturesMapLayer({ onSelect, interactive = true }: Props) {
   const [features, setFeatures] = useState<GeoFeatureRecord[]>([]);
 
   const refresh = useCallback(async () => {
@@ -80,6 +81,7 @@ export function GeoFeaturesMapLayer({ onSelect }: Props) {
               key={feature.id}
               center={[lat, lon]}
               radius={7}
+              interactive={interactive}
               pathOptions={{ color, weight: 2, fillColor: color, fillOpacity: 0.85 }}
               eventHandlers={{ click: () => onSelect?.({ lat, lon }, feature.name) }}
             >
@@ -93,6 +95,7 @@ export function GeoFeaturesMapLayer({ onSelect }: Props) {
           <GeoJSON
             key={feature.id}
             data={geometry}
+            interactive={interactive}
             style={() => ({ color, weight: 2, opacity: 0.9, fillColor: color, fillOpacity: 0.16 })}
             eventHandlers={{
               click: (event: LeafletMouseEvent) => {

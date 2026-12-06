@@ -151,6 +151,14 @@ const nasaLayers: Record<string, string> = {
 const fmtDate = (date: Date) =>
   [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 
+function haversineDistanceMeters(a: GeoPoint, b: GeoPoint) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const dLat = radians(b.lat - a.lat);
+  const dLon = radians(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
 function MapEventsHandler({
   drawing,
   navPickMode,
@@ -623,13 +631,6 @@ export default function Satellite() {
     });
   };
 
-  const haversineDistanceMeters = (a: GeoPoint, b: GeoPoint) => {
-    const radians = (value: number) => value * Math.PI / 180;
-    const dLat = radians(b.lat - a.lat);
-    const dLon = radians(b.lon - a.lon);
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
-    return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, h)));
-  };
 
   // Sentinel Scene Search on location change
   useEffect(() => {
@@ -714,27 +715,32 @@ export default function Satellite() {
   };
 
   const inspectPoint = async (point: GeoPoint) => {
-    if (drawing || navPickMode) return;
+    if (drawing || navPickMode || captureGeoFeaturePoint) return;
+    const requestId = ++sampleRequestRef.current;
+    const coordinateLabel = point.lat.toFixed(6) + ", " + point.lon.toFixed(6);
     setMapCenter([point.lat, point.lon]);
-    setCurrentLocation({ ...point, label: `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}` });
-    if (!selectedScene) {
-      const address = await reverseGeocode(point);
-      setCurrentLocation({ ...point, label: address });
+    setCurrentLocation({ ...point, label: coordinateLabel });
+    setSample({ point, values: {} });
+    setSampleError("");
+    if (!selectedScene || isNasa || basemap !== "sentinel") {
+      setSampleLoading(false);
+      const label = await reverseGeocode(point);
+      if (requestId === sampleRequestRef.current) setCurrentLocation({ ...point, label });
       return;
     }
-    if (isNasa) return;
     setSampleLoading(true);
-    setSample({ point, values: {} });
     try {
       const indices: SpectralIndex[] = ["ndvi", "ndmi", "ndwi"];
-      const entries = await Promise.all(
-        indices.map(async (index) => [index, await getIndexAtPoint(selectedScene.itemUrl, point, index)] as const)
-      );
-      setSample({ point, values: Object.fromEntries(entries) });
-    } catch (err) {
-      console.warn("Failed to inspect point indices:", err);
+      const entries = await Promise.all(indices.map(async (index) => [index, await getIndexAtPoint(selectedScene.itemUrl, point, index)] as const));
+      if (requestId === sampleRequestRef.current) {
+        setSample({ point, values: Object.fromEntries(entries) });
+        const label = await reverseGeocode(point);
+        if (requestId === sampleRequestRef.current) setCurrentLocation({ ...point, label });
+      }
+    } catch (error) {
+      if (requestId === sampleRequestRef.current) setSampleError(error instanceof Error ? error.message : "Satellite pixel sampling failed.");
     } finally {
-      setSampleLoading(false);
+      if (requestId === sampleRequestRef.current) setSampleLoading(false);
     }
   };
 
@@ -1418,7 +1424,7 @@ export default function Satellite() {
 
             {/* Zoom, north-up and scale controls */}
             <SatelliteMapControls />
-            <SatelliteRiskLayer onEvidence={setWeatherEvidence} />
+            <SatelliteRiskLayer onEvidence={setWeatherEvidence} interactive={!navPickMode} />
             <ScaleControl position="bottomleft" imperial={false} />
 
             {/* Route Bounds Controller */}
@@ -1441,7 +1447,7 @@ export default function Satellite() {
             <GeoFeaturesMapLayer onSelect={handleInspectMapLocation} />
             <PortsMapLayer enabled={portsLayerEnabled} onResults={setMappedPorts} onSelect={handleSelectPort} />
             {maritimeEvents.map((event) => (
-              <CircleMarker key={`maritime-sos-${event.id}`} center={[event.lat, event.lon]}
+              <CircleMarker key={`maritime-sos-${event.id}`} center={[event.lat, event.lon]} interactive={!navPickMode}
                 radius={event.status === "BROADCAST" ? 10 : 8}
                 pathOptions={{ color: event.status === "BROADCAST" ? "#fb7185" : "#f59e0b", weight: 2, fillColor: event.status === "BROADCAST" ? "#be123c" : "#b45309", fillOpacity: 0.85 }}>
                 <Popup>
@@ -1453,7 +1459,7 @@ export default function Satellite() {
               </CircleMarker>
             ))}
             {maritimePositions.map((position) => (
-              <CircleMarker key={`vessel-location-${position.vesselId}`} center={[position.point.lat, position.point.lon]} radius={7}
+              <CircleMarker key={`vessel-location-${position.vesselId}`} center={[position.point.lat, position.point.lon]} radius={7} interactive={!navPickMode}
                 pathOptions={{ color: "#38bdf8", weight: 2, fillColor: "#0369a1", fillOpacity: 0.9 }}>
                 <Popup>
                   <strong>{position.vesselName}</strong>
@@ -1475,8 +1481,8 @@ export default function Satellite() {
               route={routeData}
               startPoint={navStartPoint ? [navStartPoint.lat, navStartPoint.lon] : null}
               endPoint={navEndPoint ? [navEndPoint.lat, navEndPoint.lon] : null}
-              simulatedPosition={simulatedVehiclePos}
-              simulatedHeading={simStepIndex * 45}
+              simulatedPosition={liveGpsPosition ? [liveGpsPosition.lat, liveGpsPosition.lon] : null}
+              simulatedHeading={liveGpsHeading}
             />
 
             {/* Drawn Field Boundaries */}
@@ -1621,7 +1627,7 @@ export default function Satellite() {
                   <input
                     type="text"
                     value={navStartText}
-                    onChange={(e) => setNavStartText(e.target.value)}
+                    onChange={(e) => { navPickRequestRef.current += 1; setNavStartText(e.target.value); setNavStartPoint(null); setRouteStartSuggestions([]); }}
                     placeholder="Origin or click 'Set A' on map"
                     className="h-8 flex-1 rounded border border-slate-800 bg-slate-900/90 px-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none"
                   />
@@ -1645,7 +1651,7 @@ export default function Satellite() {
                   <input
                     type="text"
                     value={navEndText}
-                    onChange={(e) => setNavEndText(e.target.value)}
+                    onChange={(e) => { navPickRequestRef.current += 1; setNavEndText(e.target.value); setNavEndPoint(null); setRouteEndSuggestions([]); }}
                     placeholder="Destination or click 'Pick on map'"
                     className="h-8 flex-1 rounded border border-slate-800 bg-slate-900/90 px-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none"
                   />
@@ -1663,80 +1669,53 @@ export default function Satellite() {
                 </div>
               </div>
 
+              {navPickMode && (
+                <div className="mt-2 rounded border border-amber-500/50 bg-amber-500/10 p-2 text-[10px] text-amber-100">
+                  Tap an unobstructed point on the map to set the {navPickMode === "start" ? "origin (A)" : "destination (B)"}. Existing map markers are temporarily non-interactive so the map receives your click.
+                  <button type="button" onClick={() => setNavPickMode(null)} className="ml-2 underline">Cancel</button>
+                </div>
+              )}
               {/* Action Buttons */}
               <div className="mt-3 flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={handleCalculateRoute}
-                  disabled={routingLoading || !navStartPoint || !navEndPoint}
-                  className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-mono text-xs h-8 gap-1"
-                >
-                  {routingLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Navigation className="h-3.5 w-3.5" />
-                  )}
-                  Calculate Live Route
+                <Button size="sm" onClick={handleCalculateRoute} disabled={routingLoading || (!navStartPoint && !navStartText.trim()) || (!navEndPoint && !navEndText.trim())} className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-mono text-xs h-8 gap-1">
+                  {routingLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Navigation className="h-3.5 w-3.5" />}
+                  Calculate Road Route
                 </Button>
                 {routeData && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsSimulatingNav(!isSimulatingNav)}
-                    className="border-slate-700 bg-slate-900 text-xs font-mono text-emerald-400 hover:bg-slate-800 h-8 gap-1"
-                  >
-                    <Play className={`h-3.5 w-3.5 ${isSimulatingNav ? "text-amber-400 animate-pulse" : ""}`} />
-                    <span>{isSimulatingNav ? "Pause" : "Live Simulation"}</span>
+                  <Button size="sm" variant="outline" onClick={isNavigating ? () => setIsNavigating(false) : handleStartGpsNavigation} disabled={routingLoading} className="border-slate-700 bg-slate-900 text-xs font-mono text-emerald-400 hover:bg-slate-800 h-8 gap-1">
+                    {routingLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className={isNavigating ? "text-amber-400 animate-pulse" : ""} />}
+                    <span>{isNavigating ? "Stop GPS" : "Start GPS Navigation"}</span>
                   </Button>
                 )}
               </div>
-
-              {/* Route Summary & Turn-by-Turn Steps */}
               {routeData && (
                 <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                     <div>
-                      <span className="text-base font-bold text-emerald-400 tabular-nums">
-                        {routeData.distanceKm} km
-                      </span>
-                      <span className="ml-2 text-slate-400">
-                        {Math.floor(routeData.durationMinutes / 60) > 0
-                          ? `${Math.floor(routeData.durationMinutes / 60)}h `
-                          : ""}
-                        {routeData.durationMinutes % 60}m
-                      </span>
+                      <span className="text-base font-bold text-emerald-400 tabular-nums">{routeData.distanceKm.toFixed(2)} km</span>
+                      <span className="ml-2 text-slate-400">Routing estimate · {routeData.durationMinutes} min</span>
                     </div>
-                    {isSimulatingNav && (
-                      <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/40 text-[10px]">
-                        {simulatedSpeedKmh} km/h
-                      </Badge>
-                    )}
+                    {isNavigating && liveGpsPosition && liveGpsSpeedKmh !== null && <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/40 text-[10px]">{liveGpsSpeedKmh.toFixed(0)} km/h GPS</Badge>}
                   </div>
-
-                  {/* Active Guidance Step during Simulation */}
-                  {routeData.steps[simStepIndex] && (
-                    <div className="mt-2 rounded bg-sky-950/40 border border-sky-800/40 p-2 text-sky-200 text-[11px] flex items-start gap-2">
-                      <Navigation className="h-4 w-4 shrink-0 text-sky-400 mt-0.5" />
-                      <div>
-                        <div className="font-bold text-white">Next Maneuver:</div>
-                        <div>{routeData.steps[simStepIndex].instruction}</div>
-                      </div>
+                  <p className="mt-2 text-[10px] text-amber-200">Traffic is not included. Road conditions, closures and turn restrictions are not verified by this route service.</p>
+                  {routeData.modeNote && <p className="mt-1 text-[10px] text-amber-200">{routeData.modeNote}</p>}
+                  {isNavigating && (
+                    <div className="mt-2 rounded border border-emerald-700/50 bg-emerald-950/30 p-2 text-[10px] text-emerald-100">
+                      <div className="font-bold">LIVE DEVICE GPS</div>
+                      {liveGpsAccuracy !== null ? <div>GPS accuracy ±{Math.round(liveGpsAccuracy)} m</div> : <div>Waiting for GPS accuracy…</div>}
+                      {routeProgress && <div>{routeProgress.remainingDistanceKm.toFixed(2)} km remaining · {routeProgress.progressPercent.toFixed(0)}% along planned route</div>}
+                      {gpsError && <div className="mt-1 text-amber-200">{gpsError}</div>}
+                      {!gpsError && routeData.steps[activeRouteStepIndex] && <div className="mt-1"><strong>Next:</strong> {routeData.steps[activeRouteStepIndex].instruction}</div>}
+                      {liveGpsPosition && routeProgress && routeProgress.distanceFromRouteMeters > 80 && <Button size="sm" variant="outline" className="mt-2 h-7 text-[10px]" onClick={handleStartGpsNavigation}>Recalculate from GPS</Button>}
                     </div>
                   )}
-
-                  {/* Steps Scroll Area */}
+                  {!isNavigating && gpsError && <p className="mt-2 text-[10px] text-amber-200">{gpsError}</p>}
+                  <p className="mt-2 text-[10px] text-slate-500">Routing source: {routeData.provider} · traffic-aware: no</p>
                   <div className="mt-2 max-h-36 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
-                    {routeData.steps.slice(0, 8).map((step, idx) => (
-                      <div
-                        key={idx}
-                        className={`flex items-start justify-between text-[10px] p-1 rounded ${
-                          idx === simStepIndex ? "bg-slate-800 text-amber-300 font-bold" : "text-slate-400"
-                        }`}
-                      >
-                        <span className="line-clamp-1">{idx + 1}. {step.instruction}</span>
-                        <span className="shrink-0 tabular-nums text-slate-500 ml-2">
-                          {(step.distanceMeters / 1000).toFixed(1)} km
-                        </span>
+                    {routeData.steps.map((step, idx) => (
+                      <div key={idx} className={`flex items-start justify-between text-[10px] p-1 rounded ${idx === activeRouteStepIndex ? "bg-slate-800 text-amber-300 font-bold" : "text-slate-400"}`}>
+                        <span className="line-clamp-2">{idx + 1}. {step.instruction}</span>
+                        <span className="shrink-0 tabular-nums text-slate-500 ml-2">{(step.distanceMeters / 1000).toFixed(2)} km</span>
                       </div>
                     ))}
                   </div>
@@ -2030,6 +2009,32 @@ export default function Satellite() {
                       <div className="text-sm font-bold text-cyan-400">{fieldStats.ndwi?.mean?.toFixed(3) ?? "—"}</div>
                     </div>
                   </div>
+                </div>
+              )}
+              {sample && (
+                <div className="pointer-events-auto rounded-xl border border-sky-500/40 bg-[#081421]/96 p-3 shadow-2xl backdrop-blur-md font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sky-300 flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> SELECTED MAP POINT</span>
+                    <button type="button" onClick={() => { setSample(null); setSampleError(""); }} className="text-slate-400 hover:text-white" aria-label="Clear selected point"><X className="h-3.5 w-3.5" /></button>
+                  </div>
+                  <p className="mt-1 text-slate-200">{currentLocation.label}</p>
+                  <p className="text-[10px] text-slate-500">{sample.point.lat.toFixed(6)}, {sample.point.lon.toFixed(6)}</p>
+                  {sampleLoading && <p className="mt-2 text-sky-200">Sampling Sentinel-2 pixels at this coordinate…</p>}
+                  {sampleError && <p role="status" className="mt-2 text-rose-300">{sampleError}</p>}
+                  {selectedScene && basemap === "sentinel" && !isNasa ? (
+                    <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+                      {(["ndvi", "ndmi", "ndwi"] as const).map(index => (
+                        <div key={index} className="rounded border border-slate-800 bg-slate-900/60 p-1">
+                          <div className="text-[10px] uppercase text-slate-400">{index}</div>
+                          <div className="font-bold text-slate-100">{sample.values[index] === undefined ? "—" : sample.values[index] === null ? "No valid pixel" : sample.values[index]!.toFixed(3)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-slate-400">Point selected. To sample NDVI, NDMI and NDWI, switch to the Sentinel-2 layer and select a dated scene with valid coverage. Weather screening uses this selected point.</p>
+                  )}
+                  {selectedScene && <p className="mt-2 text-[10px] text-slate-500">Scene acquired {new Date(selectedScene.acquiredAt).toLocaleString()} · cloud cover {selectedScene.cloudCover === null ? "unknown" : selectedScene.cloudCover + "%"} · {selectedScene.platform}</p>}
+                  <p className="mt-1 text-[10px] text-slate-500">Satellite pixel values are scene-date observations, not live crop readings.</p>
                 </div>
               )}
             </aside>

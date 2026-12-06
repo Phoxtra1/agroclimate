@@ -7,9 +7,10 @@ interface Props {
   enabled: boolean;
   onResults?: (ports: PortSearchFeature[]) => void;
   onSelect?: (port: PortSearchFeature) => void;
+  interactive?: boolean;
 }
 
-export function PortsMapLayer({ enabled, onResults, onSelect }: Props) {
+export function PortsMapLayer({ enabled, onResults, onSelect, interactive = true }: Props) {
   const map = useMap();
   const [ports, setPorts] = useState<PortSearchFeature[]>([]);
   const requestRef = useRef<AbortController | null>(null);
@@ -78,6 +79,7 @@ export function PortsMapLayer({ enabled, onResults, onSelect }: Props) {
           key={port.id}
           center={[port.lat, port.lon]}
           radius={7}
+          interactive={interactive}
           pathOptions={{ color: "#38bdf8", weight: 2, fillColor: "#075985", fillOpacity: 0.95 }}
           eventHandlers={{ click: () => onSelect?.(port) }}
         >

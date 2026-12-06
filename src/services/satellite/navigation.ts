@@ -23,6 +23,8 @@ export type RouteStep = {
   location: [number, number]; // [lon, lat]
 };
 
+export type TravelMode = "driving" | "freight" | "tractor" | "walking";
+
 export type RouteData = {
   distanceKm: number;
   durationMinutes: number;
@@ -30,165 +32,289 @@ export type RouteData = {
   steps: RouteStep[];
   startAddress: string;
   endAddress: string;
+  provider: string;
+  trafficAware: false;
+  modeNote: string | null;
 };
 
-export type TravelMode = "driving" | "freight" | "tractor" | "walking";
+export type RouteProgress = {
+  nearestGeometryIndex: number;
+  distanceFromRouteMeters: number;
+  remainingDistanceKm: number;
+  progressPercent: number;
+  stepIndex: number;
+};
+
+function isValidPoint(point: GeoPoint): boolean {
+  return Number.isFinite(point.lat) && point.lat >= -90 && point.lat <= 90 &&
+    Number.isFinite(point.lon) && point.lon >= -180 && point.lon <= 180;
+}
+
+function haversineMeters(a: GeoPoint, b: GeoPoint): number {
+  const radians = (value: number) => value * Math.PI / 180;
+  const dLat = radians(b.lat - a.lat);
+  const dLon = radians(b.lon - a.lon);
+  const lat1 = radians(a.lat);
+  const lat2 = radians(b.lat);
+  const hav = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, hav)));
+}
+
+function routeLengthMeters(geometry: [number, number][]): number {
+  let length = 0;
+  for (let i = 1; i < geometry.length; i += 1) {
+    length += haversineMeters(
+      { lat: geometry[i - 1][0], lon: geometry[i - 1][1] },
+      { lat: geometry[i][0], lon: geometry[i][1] },
+    );
+  }
+  return length;
+}
 
 /**
- * Searches places worldwide using OpenStreetMap Nominatim / Photon
+ * Match a fresh GPS fix to the nearest point along the routed geometry.
+ * A route step becomes active once the GPS fix has passed its maneuver point.
  */
+export function getRouteProgress(route: RouteData, position: GeoPoint): RouteProgress {
+  if (!route.geometry.length) {
+    return {
+      nearestGeometryIndex: 0,
+      distanceFromRouteMeters: Number.POSITIVE_INFINITY,
+      remainingDistanceKm: 0,
+      progressPercent: 0,
+      stepIndex: 0,
+    };
+  }
+
+  let nearestGeometryIndex = 0;
+  let distanceFromRouteMeters = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < route.geometry.length; i += 1) {
+    const [lat, lon] = route.geometry[i];
+    const distance = haversineMeters(position, { lat, lon });
+    if (distance < distanceFromRouteMeters) {
+      distanceFromRouteMeters = distance;
+      nearestGeometryIndex = i;
+    }
+  }
+
+  const segmentDistances: number[] = [0];
+  for (let i = 1; i < route.geometry.length; i += 1) {
+    const previous = route.geometry[i - 1];
+    const current = route.geometry[i];
+    segmentDistances.push(
+      segmentDistances[i - 1] + haversineMeters(
+        { lat: previous[0], lon: previous[1] },
+        { lat: current[0], lon: current[1] },
+      ),
+    );
+  }
+  const totalLength = segmentDistances[segmentDistances.length - 1] || 0;
+  const travelled = segmentDistances[nearestGeometryIndex] || 0;
+
+  const stepPositions = route.steps.map((step, index) => {
+    const [stepLon, stepLat] = step.location;
+    if (!Number.isFinite(stepLat) || !Number.isFinite(stepLon) ||
+      (stepLat === 0 && stepLon === 0)) {
+      return { index, geometryIndex: Math.round((index / Math.max(1, route.steps.length - 1)) * (route.geometry.length - 1)) };
+    }
+    let bestIndex = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    route.geometry.forEach(([lat, lon], geometryIndex) => {
+      const distance = haversineMeters({ lat, lon }, { lat: stepLat, lon: stepLon });
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = geometryIndex;
+      }
+    });
+    return { index, geometryIndex: bestIndex };
+  });
+
+  let stepIndex = 0;
+  for (const step of stepPositions) {
+    if (step.geometryIndex <= nearestGeometryIndex) stepIndex = step.index;
+  }
+
+  return {
+    nearestGeometryIndex,
+    distanceFromRouteMeters,
+    remainingDistanceKm: Math.max(0, (totalLength - travelled) / 1000),
+    progressPercent: totalLength > 0 ? Math.min(100, Math.max(0, travelled / totalLength * 100)) : 0,
+    stepIndex,
+  };
+}
+
+/** Searches places worldwide using OpenStreetMap Nominatim. */
 export async function searchPlaces(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const trimmed = query.trim();
   if (!trimmed || trimmed.length < 2) return [];
 
-  // Check if query is latitude, longitude
   const coordMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if (coordMatch) {
     const lat = Number(coordMatch[1]);
     const lon = Number(coordMatch[2]);
     if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
-      return [
-        {
-          placeId: `coords-${lat}-${lon}`,
-          name: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
-          displayName: `Exact coordinates: ${lat.toFixed(5)}, ${lon.toFixed(5)}`,
-          lat,
-          lon,
-          type: "coordinate",
-        },
-      ];
+      return [{
+        placeId: `coords-${lat}-${lon}`,
+        name: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+        displayName: `Exact coordinates: ${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+        lat,
+        lon,
+        type: "coordinate",
+      }];
     }
-  }
-
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
-      trimmed
-    )}&limit=7&addressdetails=1`;
-    const response = await fetch(url, {
-      signal,
-      headers: {
-        Accept: "application/json",
-      },
-    });
-
-    if (!response.ok) return [];
-
-    const data = await response.json();
-    return (data || []).map((item: any) => ({
-      placeId: String(item.place_id || Math.random()),
-      name: item.name || item.display_name.split(",")[0],
-      displayName: item.display_name,
-      lat: Number(item.lat),
-      lon: Number(item.lon),
-      type: item.type || "location",
-      category: item.category,
-    }));
-  } catch (err: unknown) {
-    if (signal?.aborted) return [];
-    console.warn("Place search failed:", err);
     return [];
   }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(trimmed)}&limit=7&addressdetails=1`;
+    const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`Place search returned HTTP ${response.status}.`);
+    const data: unknown = await response.json();
+    if (!Array.isArray(data)) return [];
+    return data.flatMap((raw, index) => {
+      const item = raw as Record<string, unknown>;
+      const lat = Number(item.lat);
+      const lon = Number(item.lon);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return [];
+      const displayName = typeof item.display_name === "string" ? item.display_name : "";
+      const name = typeof item.name === "string" && item.name ? item.name : displayName.split(",")[0] || "Selected location";
+      return [{
+        placeId: String(item.place_id ?? `place-${index}-${lat}-${lon}`),
+        name,
+        displayName: displayName || name,
+        lat,
+        lon,
+        type: typeof item.type === "string" ? item.type : "location",
+        ...(typeof item.category === "string" ? { category: item.category } : {}),
+      }];
+    });
+  } catch (error) {
+    if (signal?.aborted) return [];
+    console.warn("Place search failed:", error);
+    throw error instanceof Error ? error : new Error("Place search failed.");
+  }
 }
 
-/**
- * Reverse geocodes a coordinate to a human readable address
- */
 export async function reverseGeocode(point: GeoPoint, signal?: AbortSignal): Promise<string> {
+  if (!isValidPoint(point)) throw new Error("Valid coordinates are required for reverse geocoding.");
+  const fallback = `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
   try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${point.lat}&lon=${point.lon}`;
-    const response = await fetch(url, {
-      signal,
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) return `${point.lat.toFixed(4)}, ${point.lon.toFixed(4)}`;
-
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${point.lat}&lon=${point.lon}&zoom=16&addressdetails=1`;
+    const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
+    if (!response.ok) return fallback;
     const data = await response.json();
-    const address = data.address || {};
-    const short =
-      data.name ||
-      [address.farm, address.village, address.town, address.city, address.country]
-        .filter(Boolean)
-        .slice(0, 2)
-        .join(", ");
-
-    return short || data.display_name || `${point.lat.toFixed(4)}, ${point.lon.toFixed(4)}`;
+    const address = data?.address ?? {};
+    const short = data?.name ||
+      [address.road, address.suburb, address.village, address.town, address.city, address.country]
+        .filter(Boolean).slice(0, 3).join(", ");
+    return short || data?.display_name || fallback;
   } catch {
-    return `${point.lat.toFixed(4)}, ${point.lon.toFixed(4)}`;
+    if (signal?.aborted) throw new DOMException("Geocoding request was aborted.", "AbortError");
+    return fallback;
   }
 }
 
 /**
- * Calculates real-time driving or freight route using OSRM
+ * Builds a route using the public OSRM road network.
+ * This endpoint is not traffic-aware and does not verify freight or tractor restrictions.
  */
 export async function calculateRoute(
   start: GeoPoint,
   end: GeoPoint,
   mode: TravelMode = "driving",
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<RouteData> {
-  const profile = mode === "walking" ? "foot" : "driving";
-  const url = `https://router.project-osrm.org/route/v1/${profile}/${start.lon},${start.lat};${end.lon},${end.lat}?overview=full&geometries=geojson&steps=true`;
+  if (!isValidPoint(start) || !isValidPoint(end)) {
+    throw new Error("Valid origin and destination coordinates are required.");
+  }
+  if (haversineMeters(start, end) < 5) {
+    throw new Error("Origin and destination are too close to calculate a useful route.");
+  }
 
+  const profile = mode === "walking" ? "foot" : "driving";
+  const url = `https://router.project-osrm.org/route/v1/${profile}/${start.lon},${start.lat};${end.lon},${end.lat}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=true`;
   const response = await fetch(url, { signal });
   if (!response.ok) {
-    throw new Error(`Routing engine returned status ${response.status}. Route cannot be computed.`);
+    throw new Error(`OSRM routing service returned HTTP ${response.status}. No route was calculated.`);
   }
 
   const data = await response.json();
-  if (!data.routes || !data.routes.length) {
-    throw new Error("No navigable path found between selected coordinates.");
+  const primaryRoute = data?.routes?.[0];
+  const rawCoordinates = primaryRoute?.geometry?.coordinates;
+  if (!primaryRoute || !Array.isArray(rawCoordinates) || rawCoordinates.length < 2 ||
+    !Number.isFinite(primaryRoute.distance) || primaryRoute.distance <= 0 ||
+    !Number.isFinite(primaryRoute.duration) || primaryRoute.duration < 0) {
+    throw new Error("The routing service returned no valid navigable road geometry for these points.");
   }
 
-  const primaryRoute = data.routes[0];
-  const coordinates: [number, number][] = (primaryRoute.geometry?.coordinates || []).map(
-    (coord: [number, number]) => [coord[1], coord[0]] // convert [lon, lat] to [lat, lon]
-  );
+  const coordinates = rawCoordinates.flatMap((coordinate: unknown) => {
+    if (!Array.isArray(coordinate) || coordinate.length < 2) return [];
+    const lon = Number(coordinate[0]);
+    const lat = Number(coordinate[1]);
+    return Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180
+      ? [[lat, lon] as [number, number]]
+      : [];
+  });
+  if (coordinates.length < 2) throw new Error("The routing service returned invalid route coordinates.");
 
-  const rawSteps = primaryRoute.legs?.[0]?.steps || [];
-  const steps: RouteStep[] = rawSteps.map((s: any) => ({
-    instruction: formatStepInstruction(s),
-    distanceMeters: s.distance || 0,
-    durationSeconds: s.duration || 0,
-    name: s.name || "Unnamed transit way",
-    maneuverType: s.maneuver?.type || "straight",
-    maneuverModifier: s.maneuver?.modifier,
-    location: s.maneuver?.location || [0, 0],
-  }));
+  const rawSteps = Array.isArray(primaryRoute.legs?.[0]?.steps) ? primaryRoute.legs[0].steps : [];
+  const steps: RouteStep[] = rawSteps.map((step: any, index: number) => {
+    const maneuverLocation = step?.maneuver?.location;
+    const location: [number, number] =
+      Array.isArray(maneuverLocation) && Number.isFinite(maneuverLocation[0]) && Number.isFinite(maneuverLocation[1])
+        ? [Number(maneuverLocation[0]), Number(maneuverLocation[1])]
+        : [coordinates[index === rawSteps.length - 1 ? coordinates.length - 1 : 0][1], coordinates[index === rawSteps.length - 1 ? coordinates.length - 1 : 0][0]];
+    return {
+      instruction: formatStepInstruction(step),
+      distanceMeters: Number.isFinite(step?.distance) ? Math.max(0, step.distance) : 0,
+      durationSeconds: Number.isFinite(step?.duration) ? Math.max(0, step.duration) : 0,
+      name: typeof step?.name === "string" && step.name ? step.name : "Unnamed road",
+      maneuverType: typeof step?.maneuver?.type === "string" ? step.maneuver.type : "continue",
+      ...(typeof step?.maneuver?.modifier === "string" ? { maneuverModifier: step.maneuver.modifier } : {}),
+      location,
+    };
+  });
 
-  const startAddress = await reverseGeocode(start, signal);
-  const endAddress = await reverseGeocode(end, signal);
-
-  // Speed adjustments for tractor / heavy freight
-  let durationMinutes = primaryRoute.duration / 60;
-  if (mode === "tractor") {
-    durationMinutes *= 2.2; // Agricultural tractors travel ~25-35 km/h
-  } else if (mode === "freight") {
-    durationMinutes *= 1.25; // Heavy commodity haulage trucks
-  }
+  const [startAddress, endAddress] = await Promise.all([
+    reverseGeocode(start, signal),
+    reverseGeocode(end, signal),
+  ]);
 
   return {
-    distanceKm: Number((primaryRoute.distance / 1000).toFixed(1)),
-    durationMinutes: Math.round(durationMinutes),
+    distanceKm: Number((primaryRoute.distance / 1000).toFixed(2)),
+    durationMinutes: Math.max(1, Math.round(primaryRoute.duration / 60)),
     geometry: coordinates,
     steps,
     startAddress,
     endAddress,
+    provider: "OSRM / OpenStreetMap road network",
+    trafficAware: false,
+    modeNote: mode === "freight"
+      ? "Freight restrictions, bridge limits, axle loads, road width and truck-specific routing are not verified. This is a standard driving-road route."
+      : mode === "tractor"
+        ? "Tractor suitability, farm tracks and vehicle restrictions are not verified. This is a standard driving-road route."
+        : null,
   };
 }
 
 function formatStepInstruction(step: any): string {
-  const type = step.maneuver?.type;
-  const modifier = step.maneuver?.modifier;
-  const name = step.name ? ` onto ${step.name}` : "";
+  const maneuver = step?.maneuver ?? {};
+  const type = typeof maneuver.type === "string" ? maneuver.type : "continue";
+  const modifier = typeof maneuver.modifier === "string" ? maneuver.modifier.replace(/_/g, " ") : "";
+  const name = typeof step?.name === "string" && step.name ? ` onto ${step.name}` : "";
+  const exit = Number.isFinite(maneuver.exit) ? ` and take exit ${maneuver.exit}` : "";
 
-  if (type === "depart") return `Depart from starting point${name}`;
-  if (type === "arrive") return `Arrive at destination`;
-  if (type === "turn") {
-    return `Turn ${modifier || "ahead"}${name}`;
-  }
-  if (type === "new name") return `Continue${name}`;
-  if (type === "fork") return `Keep ${modifier || "right"} at the fork${name}`;
-  if (type === "roundabout") return `Take exit at the roundabout${name}`;
-  if (modifier) return `Head ${modifier}${name}`;
-  return `Continue straight${name}`;
+  if (type === "depart") return `Start${name}`;
+  if (type === "arrive") return "Arrive at destination";
+  if (type === "turn") return `Turn ${modifier || "ahead"}${name}`;
+  if (type === "new name" || type === "continue") return `Continue${name}`;
+  if (type === "fork") return `Keep ${modifier || "straight"} at the fork${name}`;
+  if (type === "roundabout" || type === "rotary") return `Enter the roundabout${exit}${name}`;
+  if (type === "merge") return `Merge ${modifier || "ahead"}${name}`;
+  if (type === "on ramp") return `Take the ramp ${modifier}${name}`;
+  if (type === "off ramp") return `Take the exit ${modifier}${name}`;
+  if (type === "end of road") return `At the end of the road, turn ${modifier || "ahead"}${name}`;
+  if (type === "notification") return `Continue ${modifier}${name}`;
+  return modifier ? `Head ${modifier}${name}` : `Continue${name}`;
 }
