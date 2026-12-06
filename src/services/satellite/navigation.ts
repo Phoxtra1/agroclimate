@@ -1,3 +1,23 @@
+
+const DEFAULT_OSRM_BASE_URL = "https://router.project-osrm.org";
+const configuredOsrmBaseUrl = (import.meta as unknown as { env?: { VITE_OSRM_BASE_URL?: string } }).env?.VITE_OSRM_BASE_URL;
+
+function resolveOsrmBaseUrl(value?: string): string {
+  if (!value?.trim()) return DEFAULT_OSRM_BASE_URL;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return DEFAULT_OSRM_BASE_URL;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_OSRM_BASE_URL;
+  }
+}
+
+const OSRM_BASE_URL = resolveOsrmBaseUrl(configuredOsrmBaseUrl);
+const OSRM_PROVIDER = OSRM_BASE_URL === DEFAULT_OSRM_BASE_URL
+  ? "OSRM public demo routing service"
+  : "Configured OSRM-compatible routing service";
+
 export type GeoPoint = {
   lat: number;
   lon: number;
@@ -259,8 +279,8 @@ export async function reverseGeocode(point: GeoPoint, signal?: AbortSignal): Pro
 }
 
 /**
- * Builds a route using the public OSRM road network.
- * This endpoint is not traffic-aware and does not verify freight or tractor restrictions.
+ * Builds a route using the configured OSRM-compatible road network.
+ * OSRM road-network duration estimates are not live traffic and do not verify freight or tractor restrictions.
  */
 export async function calculateRoute(
   start: GeoPoint,
@@ -276,7 +296,7 @@ export async function calculateRoute(
   }
 
   const profile = mode === "walking" ? "foot" : "driving";
-  const url = `https://router.project-osrm.org/route/v1/${profile}/${start.lon},${start.lat};${end.lon},${end.lat}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=true`;
+  const url = `${OSRM_BASE_URL}/route/v1/${profile}/${start.lon},${start.lat};${end.lon},${end.lat}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=true`;
   const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`OSRM routing service returned HTTP ${response.status}. No route was calculated.`);
@@ -331,7 +351,7 @@ export async function calculateRoute(
     steps,
     startAddress,
     endAddress,
-    provider: "OSRM / OpenStreetMap road network",
+    provider: OSRM_PROVIDER,
     trafficAware: false,
     modeNote: mode === "freight"
       ? "Freight restrictions, bridge limits, axle loads, road width and truck-specific routing are not verified. This is a standard driving-road route."
