@@ -52,6 +52,11 @@ describe("Satellite evidence-based weather risk", () => {
     expect(() => parseSatelliteWeather(wrongLocation, point)).toThrow(/different coordinate/);
   });
 
+  it("rejects a provider coordinate that is outside the selected point tolerance", () => {
+    const slightlyWrong = { ...payload, realtime: { ...payload.realtime, location: { lat: point.lat + 0.003, lon: point.lon } } };
+    expect(() => parseSatelliteWeather(slightlyWrong, point)).toThrow(/different coordinate/);
+  });
+
   it("withdraws forecast risk when the retrieval timestamp is stale", () => {
     const evidence = parseSatelliteWeather(payload, point);
     expect(weatherEvidenceIsFresh(evidence, now + 31 * 60000)).toBe(false);

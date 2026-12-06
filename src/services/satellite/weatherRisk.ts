@@ -41,7 +41,7 @@ function readProviderPoint(payload: any): { lat: number; lon: number } | null {
 function coordinatesAreConsistent(
   requested: { lat: number; lon: number },
   returned: { lat: number; lon: number },
-  toleranceDegrees = 0.03,
+  toleranceDegrees = 0.002,
 ): boolean {
   return Math.abs(requested.lat - returned.lat) <= toleranceDegrees &&
     Math.abs(requested.lon - returned.lon) <= toleranceDegrees;

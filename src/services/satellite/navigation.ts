@@ -327,7 +327,7 @@ export async function calculateRoute(
     const location: [number, number] =
       Array.isArray(maneuverLocation) && Number.isFinite(maneuverLocation[0]) && Number.isFinite(maneuverLocation[1])
         ? [Number(maneuverLocation[0]), Number(maneuverLocation[1])]
-        : [coordinates[index === rawSteps.length - 1 ? coordinates.length - 1 : 0][1], coordinates[index === rawSteps.length - 1 ? coordinates.length - 1 : 0][0]];
+        : [0, 0];
     return {
       instruction: formatStepInstruction(step),
       distanceMeters: Number.isFinite(step?.distance) ? Math.max(0, step.distance) : 0,

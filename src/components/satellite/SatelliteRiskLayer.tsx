@@ -3,7 +3,7 @@ import { CircleMarker, Popup, useMap, useMapEvents } from "react-leaflet";
 import { ChevronDown, ChevronUp, CloudRain, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSatelliteWeather } from "@/hooks/useSatelliteWeather";
-import { assessSatelliteWeatherRisk, highestWeatherRisk, type SatelliteWeatherEvidence, type WeatherRiskLevel } from "@/services/satellite/weatherRisk";
+import { assessSatelliteWeatherRisk, currentObservationIsFresh, highestWeatherRisk, type SatelliteWeatherEvidence, type WeatherRiskLevel } from "@/services/satellite/weatherRisk";
 import { assessLandClimate, type LandClimateAssessment } from "@/services/satellite/landSuitability";
 
 const riskClass: Record<WeatherRiskLevel, string> = { low: "text-primary", moderate: "text-warning", high: "text-destructive", unavailable: "text-muted-foreground" };
@@ -37,6 +37,7 @@ export function SatelliteRiskLayer({ onEvidence, interactive = true }: { onEvide
   const weather = useSatelliteWeather(point.lat, point.lon);
   const risks = useMemo(() => assessSatelliteWeatherRisk(weather.evidence, weather.now), [weather.evidence, weather.now]);
   const level = highestWeatherRisk(risks.filter((risk) => risk.key !== "flood"));
+  const currentObservationFresh = weather.evidence ? currentObservationIsFresh(weather.evidence, weather.now) : false;
   useEffect(() => { onEvidence(weather.fresh ? weather.evidence : null); }, [weather.evidence, weather.fresh, onEvidence]);
   useEffect(() => {
     const controller = new AbortController();
@@ -81,7 +82,7 @@ export function SatelliteRiskLayer({ onEvidence, interactive = true }: { onEvide
         {risks.map(risk => <div key={risk.key} className="border-b border-border pb-2"><div className="flex justify-between gap-2 font-medium"><span>{risk.label}</span><span className={`capitalize ${riskClass[risk.level]}`}>{risk.level}</span></div><p className="mt-1 text-muted-foreground">{risk.evidence}</p></div>)}
         <div><p className="font-medium">Long-term climate normals · NASA POWER</p><p className="mt-1 text-muted-foreground">{climateLoading ? "Loading climate normals…" : climate ? `${climate.annualMeanTemperatureC ?? "Unavailable"} °C annual mean · ${climate.estimatedAnnualRainfallMm ?? "Unavailable"} mm estimated annual rainfall` : climateError || "Climate normals unavailable"}</p>{climate && <p className="mt-1 text-muted-foreground">Assessed {new Date(climate.assessedAt).toLocaleDateString()} · low-confidence preliminary climate screen</p>}<p className="mt-1 text-muted-foreground">These are long-term averages, not live weather. Flood, landslide, soil-moisture and drainage risks require local terrain, soil, river or sensor data and are not assessed here.</p></div>
         <p className="text-muted-foreground">Screening thresholds only · not official warnings, parcel hazard maps or measured field conditions</p>
-        {weather.evidence && <p className="text-muted-foreground">{weather.evidence.provider} · fetched {new Date(weather.evidence.fetchedAt).toLocaleString()}<br />Observed {weather.evidence.observedAt ? new Date(weather.evidence.observedAt).toLocaleString() : "unavailable"}</p>}
+        {weather.evidence && <p className="text-muted-foreground">{weather.evidence.provider} · fetched {new Date(weather.evidence.fetchedAt).toLocaleString()}<br />Current observation {weather.evidence.observedAt ? new Date(weather.evidence.observedAt).toLocaleString() : "unavailable"} · {currentObservationFresh ? "fresh" : "stale or unavailable"}<br />Forecast freshness is assessed separately.</p>}
       </div>}
     </div>
   </>;
