@@ -11,12 +11,44 @@ describe("shared weather requests", () => {
     await Promise.all([requestWeather(5.6037, -0.187), requestWeather(5.6037, -0.187)]);
     expect(invoke).toHaveBeenCalledTimes(1);
   });
+
   it("applies Retry-After across screens and locations", async () => {
     vi.resetModules(); invoke.mockReset();
-    invoke.mockResolvedValue({ data: { status: "unavailable", retryAt: new Date(Date.now() + 120000).toISOString() }, error: null });
+    invoke.mockResolvedValue({ data: { status: "unavailable", code: "provider_rate_limited", message: "Tomorrow.io rate limit reached", retryAt: new Date(Date.now() + 120000).toISOString() }, error: null });
     const { requestWeather } = await import("@/lib/weatherRequest");
     await requestWeather(5, -1);
-    expect((await requestWeather(6, -1)).data.status).toBe("unavailable");
+    const second = await requestWeather(6, -1);
+    expect(second.data).toMatchObject({ status: "unavailable", code: "provider_rate_limited", message: "Tomorrow.io rate limit reached" });
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves Supabase 404 deployment failures through the shared cooldown", async () => {
+    vi.resetModules(); invoke.mockReset();
+    const context = new Response(JSON.stringify({ message: "Function not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+    invoke.mockResolvedValue({
+      data: null,
+      error: { message: "Edge Function returned a non-2xx status code", context },
+    });
+    const { requestWeather } = await import("@/lib/weatherRequest");
+    const first = await requestWeather(5, -1);
+    const second = await requestWeather(6, -1);
+    expect(first.data).toMatchObject({ status: "unavailable", code: "weather_function_not_found" });
+    expect(second.data).toMatchObject({
+      status: "unavailable",
+      code: "weather_function_not_found",
+      message: expect.stringContaining("was not found"),
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send malformed coordinates to the backend", async () => {
+    vi.resetModules(); invoke.mockReset();
+    const { requestWeather } = await import("@/lib/weatherRequest");
+    const result = await requestWeather(Number.NaN, -1);
+    expect(result.data).toMatchObject({ status: "unavailable", code: "invalid_weather_coordinates" });
+    expect(invoke).not.toHaveBeenCalled();
   });
 });
