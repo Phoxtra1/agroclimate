@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 type WeatherResult = {
-  data: Record<string, unknown> | null;
+  data: any | null;
   error: null;
 };
 
