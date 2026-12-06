@@ -1376,7 +1376,7 @@ export default function Satellite() {
             scrollWheelZoom
             preferCanvas
             zoomControl={false}
-            className="h-full w-full"
+            className={`h-full w-full ${navPickMode ? "nav-point-picking" : ""}` }
           >
             {/* Basemap Tiles */}
             <TileLayer
@@ -1474,6 +1474,7 @@ export default function Satellite() {
               stations={activeBoard.stations}
               selectedStationId={selectedStationId}
               onSelectStation={handleSelectStation}
+              interactive={!navPickMode}
             />
 
             {/* Real-time Navigation Route Overlay */}

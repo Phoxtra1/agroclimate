@@ -130,7 +130,7 @@ describe("Satellite Navigation & Geocoding Service", () => {
     expect(route.modeNote).toContain("Freight restrictions");
     expect(route.geometry.length).toBe(2);
     expect(route.steps.length).toBe(2);
-    expect(route.steps[0].instruction).toContain("Depart");
+    expect(route.steps[0].instruction).toContain("Start");
     expect(route.startAddress).toBe("Tema Harbour");
   });
 });

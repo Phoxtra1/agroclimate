@@ -76,6 +76,63 @@ function routeLengthMeters(geometry: [number, number][]): number {
  * Match a fresh GPS fix to the nearest point along the routed geometry.
  * A route step becomes active once the GPS fix has passed its maneuver point.
  */
+function projectPointToRoute(
+  point: GeoPoint,
+  geometry: [number, number][],
+  cumulativeDistances: number[],
+): { distanceMeters: number; alongRouteMeters: number; segmentIndex: number; nearestGeometryIndex: number } {
+  if (geometry.length === 1) {
+    return {
+      distanceMeters: haversineMeters(point, { lat: geometry[0][0], lon: geometry[0][1] }),
+      alongRouteMeters: 0,
+      segmentIndex: 0,
+      nearestGeometryIndex: 0,
+    };
+  }
+
+  const radians = (value: number) => value * Math.PI / 180;
+  const latitudeScale = 110574;
+  const longitudeScale = 111320 * Math.max(0.01, Math.cos(radians(point.lat)));
+  let best = {
+    distanceMeters: Number.POSITIVE_INFINITY,
+    alongRouteMeters: 0,
+    segmentIndex: 0,
+    nearestGeometryIndex: 0,
+  };
+
+  for (let i = 0; i < geometry.length - 1; i += 1) {
+    const start = geometry[i];
+    const end = geometry[i + 1];
+    const ax = (start[1] - point.lon) * longitudeScale;
+    const ay = (start[0] - point.lat) * latitudeScale;
+    const bx = (end[1] - point.lon) * longitudeScale;
+    const by = (end[0] - point.lat) * latitudeScale;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared === 0
+      ? 0
+      : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lengthSquared));
+    const projectedX = ax + t * dx;
+    const projectedY = ay + t * dy;
+    const distanceMeters = Math.hypot(projectedX, projectedY);
+    if (distanceMeters >= best.distanceMeters) continue;
+
+    const segmentLength = cumulativeDistances[i + 1] - cumulativeDistances[i];
+    best = {
+      distanceMeters,
+      alongRouteMeters: cumulativeDistances[i] + segmentLength * t,
+      segmentIndex: i,
+      nearestGeometryIndex: t < 0.5 ? i : i + 1,
+    };
+  }
+  return best;
+}
+
+/**
+ * Match a fresh GPS fix to the nearest road segment, not just a geometry vertex.
+ * Segment projection avoids false off-route readings between detailed route points.
+ */
 export function getRouteProgress(route: RouteData, position: GeoPoint): RouteProgress {
   if (!route.geometry.length) {
     return {
@@ -85,17 +142,6 @@ export function getRouteProgress(route: RouteData, position: GeoPoint): RoutePro
       progressPercent: 0,
       stepIndex: 0,
     };
-  }
-
-  let nearestGeometryIndex = 0;
-  let distanceFromRouteMeters = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < route.geometry.length; i += 1) {
-    const [lat, lon] = route.geometry[i];
-    const distance = haversineMeters(position, { lat, lon });
-    if (distance < distanceFromRouteMeters) {
-      distanceFromRouteMeters = distance;
-      nearestGeometryIndex = i;
-    }
   }
 
   const segmentDistances: number[] = [0];
@@ -109,41 +155,38 @@ export function getRouteProgress(route: RouteData, position: GeoPoint): RoutePro
       ),
     );
   }
-  const totalLength = segmentDistances[segmentDistances.length - 1] || 0;
-  const travelled = segmentDistances[nearestGeometryIndex] || 0;
 
-  const stepPositions = route.steps.map((step, index) => {
-    const [stepLon, stepLat] = step.location;
-    if (!Number.isFinite(stepLat) || !Number.isFinite(stepLon) ||
-      (stepLat === 0 && stepLon === 0)) {
-      return { index, geometryIndex: Math.round((index / Math.max(1, route.steps.length - 1)) * (route.geometry.length - 1)) };
-    }
-    let bestIndex = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    route.geometry.forEach(([lat, lon], geometryIndex) => {
-      const distance = haversineMeters({ lat, lon }, { lat: stepLat, lon: stepLon });
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestIndex = geometryIndex;
-      }
-    });
-    return { index, geometryIndex: bestIndex };
-  });
+  const totalLength = segmentDistances[segmentDistances.length - 1] || 0;
+  const gpsProjection = projectPointToRoute(position, route.geometry, segmentDistances);
+  const travelled = gpsProjection.alongRouteMeters;
 
   let stepIndex = 0;
-  for (const step of stepPositions) {
-    if (step.geometryIndex <= nearestGeometryIndex) stepIndex = step.index;
+  for (let index = 0; index < route.steps.length; index += 1) {
+    const step = route.steps[index];
+    const [stepLon, stepLat] = step.location;
+    let stepAlongRoute: number;
+
+    if (!Number.isFinite(stepLat) || !Number.isFinite(stepLon) || (stepLat === 0 && stepLon === 0)) {
+      stepAlongRoute = totalLength * (index / Math.max(1, route.steps.length - 1));
+    } else {
+      stepAlongRoute = projectPointToRoute(
+        { lat: stepLat, lon: stepLon },
+        route.geometry,
+        segmentDistances,
+      ).alongRouteMeters;
+    }
+
+    if (stepAlongRoute <= travelled + 2) stepIndex = index;
   }
 
   return {
-    nearestGeometryIndex,
-    distanceFromRouteMeters,
+    nearestGeometryIndex: gpsProjection.nearestGeometryIndex,
+    distanceFromRouteMeters: gpsProjection.distanceMeters,
     remainingDistanceKm: Math.max(0, (totalLength - travelled) / 1000),
     progressPercent: totalLength > 0 ? Math.min(100, Math.max(0, travelled / totalLength * 100)) : 0,
     stepIndex,
   };
 }
-
 /** Searches places worldwide using OpenStreetMap Nominatim. */
 export async function searchPlaces(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const trimmed = query.trim();
