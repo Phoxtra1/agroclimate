@@ -78,6 +78,103 @@ export function resolveDistrictFromNominatim(value: unknown): string {
   ]);
 }
 
+
+type GeoCoordinate = [number, number];
+
+function readRing(value: unknown): GeoCoordinate[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((coordinate): coordinate is GeoCoordinate =>
+    Array.isArray(coordinate) &&
+    coordinate.length >= 2 &&
+    typeof coordinate[0] === "number" &&
+    Number.isFinite(coordinate[0]) &&
+    typeof coordinate[1] === "number" &&
+    Number.isFinite(coordinate[1]),
+  );
+}
+
+function pointInRing(point: GeoCoordinate, ring: GeoCoordinate[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    const crosses = (yi > point[1]) !== (yj > point[1]) &&
+      point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegmentMeters(point: GeoCoordinate, start: GeoCoordinate, end: GeoCoordinate): number {
+  const latitudeRadians = point[1] * Math.PI / 180;
+  const metresPerLongitudeDegree = 111320 * Math.max(0.01, Math.cos(latitudeRadians));
+  const metresPerLatitudeDegree = 110574;
+  const x = point[0] * metresPerLongitudeDegree;
+  const y = point[1] * metresPerLatitudeDegree;
+  const sx = start[0] * metresPerLongitudeDegree;
+  const sy = start[1] * metresPerLatitudeDegree;
+  const ex = end[0] * metresPerLongitudeDegree;
+  const ey = end[1] * metresPerLatitudeDegree;
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((x - sx) * dx + (y - sy) * dy) / lengthSquared));
+  return Math.hypot(x - (sx + t * dx), y - (sy + t * dy));
+}
+
+function distanceToRingMeters(point: GeoCoordinate, ring: GeoCoordinate[]): number {
+  let minimum = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < ring.length; i++) {
+    const next = (i + 1) % ring.length;
+    minimum = Math.min(minimum, distanceToSegmentMeters(point, ring[i], ring[next]));
+  }
+  return minimum;
+}
+
+/**
+ * A reverse-geocoded district is accepted only when its polygon contains the
+ * GPS point and the full reported GPS-accuracy radius remains inside it.
+ */
+export function isCoordinateInsideDistrictBoundary(
+  value: unknown,
+  lat: number,
+  lon: number,
+  accuracyMeters = 0,
+): boolean {
+  if (
+    !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+    !Number.isFinite(lon) || lon < -180 || lon > 180 ||
+    !Number.isFinite(accuracyMeters) || accuracyMeters < 0
+  ) return false;
+
+  const result = asRecord(value);
+  const geometry = asRecord(result.geojson);
+  const coordinates = geometry.coordinates;
+  let polygons: unknown[] = [];
+
+  if (geometry.type === "Polygon" && Array.isArray(coordinates)) {
+    polygons = [coordinates];
+  } else if (geometry.type === "MultiPolygon" && Array.isArray(coordinates)) {
+    polygons = coordinates;
+  } else {
+    return false;
+  }
+
+  const point: GeoCoordinate = [lon, lat];
+  for (const rawPolygon of polygons) {
+    if (!Array.isArray(rawPolygon) || rawPolygon.length === 0) continue;
+    const rings = rawPolygon.map(readRing).filter((ring) => ring.length >= 4);
+    const outer = rings[0];
+    if (!outer || !pointInRing(point, outer)) continue;
+    if (rings.slice(1).some((hole) => pointInRing(point, hole))) continue;
+
+    const clearance = Math.min(...rings.map((ring) => distanceToRingMeters(point, ring)));
+    if (clearance > accuracyMeters) return true;
+  }
+
+  return false;
+}
+
 export function buildLocationName(location: {
   district?: string | null;
   region?: string | null;
@@ -88,7 +185,7 @@ export function buildLocationName(location: {
   return region ? `${district}, ${region}` : district;
 }
 
-export async function reverseGeocodeLocation(lat: number, lon: number): Promise<ResolvedLocation> {
+export async function reverseGeocodeLocation(lat: number, lon: number, accuracyMeters = 0): Promise<ResolvedLocation> {
   // Ghana's districts are represented at OSM admin_level=6. Zoom 8 requests
   // the county/district administrative level instead of a nearby suburb/building.
   const params = new URLSearchParams({
@@ -98,6 +195,7 @@ export async function reverseGeocodeLocation(lat: number, lon: number): Promise<
     zoom: "8",
     addressdetails: "1",
     extratags: "1",
+    polygon_geojson: "1",
     "accept-language": "en",
   });
   const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
@@ -119,7 +217,10 @@ export async function reverseGeocodeLocation(lat: number, lon: number): Promise<
     typeof addr.village === "string" ? addr.village : "",
     typeof addr.locality === "string" ? addr.locality : "",
   ]);
-  const district = resolveDistrictFromNominatim(data);
+  const districtCandidate = resolveDistrictFromNominatim(data);
+  const district = districtCandidate && isCoordinateInsideDistrictBoundary(data, lat, lon, accuracyMeters)
+    ? districtCandidate
+    : "";
   const region = pickFirst([
     typeof addr.state === "string" ? addr.state : "",
     typeof addr.region === "string" ? addr.region : "",

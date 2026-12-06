@@ -75,7 +75,7 @@ export function useGeolocation() {
         }
 
         try {
-          const resolved = await reverseGeocodeLocation(latitude, longitude);
+          const resolved = await reverseGeocodeLocation(latitude, longitude, accuracy);
           if (!active) return;
           if (!resolved.district) {
             finish(locationFailure(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildLocationName,
   isAcceptableGpsAccuracy,
+  isCoordinateInsideDistrictBoundary,
   resolveDistrictFromNominatim,
 } from "@/lib/location";
 
@@ -68,5 +69,37 @@ describe("GPS accuracy gate", () => {
     expect(isAcceptableGpsAccuracy(0)).toBe(false);
     expect(isAcceptableGpsAccuracy(Number.NaN)).toBe(false);
     expect(isAcceptableGpsAccuracy(null)).toBe(false);
+  });
+});
+
+
+describe("district boundary verification", () => {
+  const districtPolygon = {
+    geojson: {
+      type: "Polygon",
+      coordinates: [[
+        [-0.5, 4.5],
+        [0.5, 4.5],
+        [0.5, 6.5],
+        [-0.5, 6.5],
+        [-0.5, 4.5],
+      ]],
+    },
+  };
+
+  it("accepts a GPS point when its accuracy radius fits inside the district polygon", () => {
+    expect(isCoordinateInsideDistrictBoundary(districtPolygon, 5.6, -0.18, 150)).toBe(true);
+  });
+
+  it("rejects a point outside the returned district polygon", () => {
+    expect(isCoordinateInsideDistrictBoundary(districtPolygon, 7, -0.18, 20)).toBe(false);
+  });
+
+  it("rejects a near-boundary point when the GPS accuracy radius could cross districts", () => {
+    expect(isCoordinateInsideDistrictBoundary(districtPolygon, 4.501, 0, 150)).toBe(false);
+  });
+
+  it("rejects reverse-geocoder results that do not include an administrative polygon", () => {
+    expect(isCoordinateInsideDistrictBoundary({ geojson: { type: "Point", coordinates: [-0.18, 5.6] } }, 5.6, -0.18, 10)).toBe(false);
   });
 });
