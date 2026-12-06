@@ -2,7 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 type WeatherResult = {
   data: any | null;
-  error: null;
+  error: { message?: string } | null;
 };
 
 type WeatherFailure = {
