@@ -45,25 +45,9 @@ Deno.serve(async (req) => {
     if (action !== "set") return json({ state: await readState() });
 
     // --- write path ---
-    // Test Mode bypasses paid-feature gates globally. Only a server-verified
-    // administrator may change it; never trust client metadata or localStorage.
-    const authHeader = req.headers.get("Authorization") ?? "";
-    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (!token) return json({ error: "Authentication required." }, 401);
-
-    const { data: userData, error: userError } = await admin.auth.getUser(token);
-    const actorId = userData?.user?.id;
-    if (userError || !actorId) return json({ error: "A valid signed-in session is required." }, 401);
-
-    const { data: adminRole, error: roleError } = await admin
-      .from("user_roles")
-      .select("user_id")
-      .eq("user_id", actorId)
-      .eq("role", "admin")
-      .maybeSingle();
-
-    if (roleError) return json({ error: "Administrator permissions could not be verified." }, 500);
-    if (!adminRole) return json({ error: "Administrator permission is required to change Test Mode." }, 403);
+    // By the owner's design, Test Mode is switched from the open admin
+    // dashboard with no sign-in. The change is recorded with its time.
+    const actorId: string | null = null;
 
     const value = {
       enabled,

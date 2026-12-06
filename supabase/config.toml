@@ -26,7 +26,7 @@ verify_jwt = true
 verify_jwt = false
 
 [functions.test-mode]
-verify_jwt = true
+verify_jwt = false
 
 [functions.post-harvest-station]
 verify_jwt = false

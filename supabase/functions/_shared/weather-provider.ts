@@ -1,3 +1,5 @@
+export const KEY_REJECTED_MESSAGE = "The weather API key was rejected by Tomorrow.io. Please submit a valid weather API key again.";
+export const KEY_MISSING_MESSAGE = "No weather API key is set. Please submit your Tomorrow.io weather API key.";
 const FRESH_MS = 15 * 60 * 1000;
 const STALE_MS = 6 * 60 * 60 * 1000;
 
@@ -5,6 +7,7 @@ export function createWeatherProvider(fetcher: typeof fetch = fetch, now = Date.
   const cache = new Map<string, { fetchedAt: string; realtime: unknown; forecast: unknown }>();
   const pending = new Map<string, Promise<unknown>>();
   let retryAt = 0;
+  let keyRejected = false;
 
   function fallback(key: string, reason: string) {
     const saved = cache.get(key);
@@ -40,6 +43,8 @@ export function createWeatherProvider(fetcher: typeof fetch = fetch, now = Date.
             const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header || "") - now();
             retryAt = Math.max(retryAt, now() + Math.min(3600000, Math.max(60000, Number.isFinite(delay) ? delay : 60000)));
           }
+          if (response.status === 401 || response.status === 403) keyRejected = true;
+          else if (response.ok) keyRejected = false;
           if (!response.ok) return null;
           return await response.json();
         } catch {
@@ -53,6 +58,7 @@ export function createWeatherProvider(fetcher: typeof fetch = fetch, now = Date.
         (day: { time?: string; values?: { temperatureMax?: number; temperatureMin?: number } }) =>
           Number.isFinite(Date.parse(day.time || "")) && Number.isFinite(day.values?.temperatureMax) && Number.isFinite(day.values?.temperatureMin),
       );
+      if (!validRealtime && !validForecast && keyRejected) return { ...fallback(key, KEY_REJECTED_MESSAGE), code: "key_invalid" };
       if (!validRealtime && !validForecast) return fallback(key, retryAt > now()
         ? "Weather provider is rate limited. Please retry later." : "Weather data is temporarily unavailable.");
       const result = { fetchedAt: new Date(now()).toISOString(), realtime: validRealtime ? realtime : null, forecast: validForecast ? forecast : null };

@@ -24,7 +24,7 @@ serve(async (req) => {
 
   try {
     const apiKey = Deno.env.get("TOMORROW_IO_API_KEY");
-    if (!apiKey) return json({ status: "unavailable", message: "Weather provider is not configured", forecast: null, realtime: null });
+    if (!apiKey) return json({ status: "unavailable", code: "key_missing", message: "No weather API key is set. Please submit your Tomorrow.io weather API key.", forecast: null, realtime: null });
 
     const body = await req.json().catch(() => null);
     const lat = body?.lat;

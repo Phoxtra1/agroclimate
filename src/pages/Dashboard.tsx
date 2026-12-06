@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { DashboardHeaderMenu } from "@/components/DashboardHeaderMenu";
 
 export default function Dashboard() {
-  const { position, loading: geoLoading } = useGeolocation();
+  const { position, loading: geoLoading, retry: retryLocation } = useGeolocation();
   const { forecast, usableForecast, loading: weatherLoading, isLive, lastUpdated, observedAt, source, refresh, error: weatherError } = useWeather(position.lat, position.lon);
   const { user } = useAuth();
   const { profile } = useProfile();
@@ -61,6 +61,16 @@ export default function Dashboard() {
       </div>
 
       {weatherError && <p role="status" className="text-sm text-warning">{weatherError}</p>}
+      {!geoLoading && position.source !== "gps" && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-warning bg-warning/10 p-3 text-sm">
+          <span>
+            {position.source === "default"
+              ? "Your exact location couldn't be found, so weather is shown for Accra. Allow location access for accurate local weather."
+              : `Weather is shown for your last saved location (${position.locationName}). Allow location access to update it.`}
+          </span>
+          <Button size="sm" variant="outline" onClick={retryLocation}>Use my location</Button>
+        </div>
+      )}
       {/* AgroClimate Intelligence Summary Banner */}
       <AgroClimateIntelligence
         forecast={usableForecast}
