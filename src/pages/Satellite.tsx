@@ -92,6 +92,7 @@ import {
 } from "@/services/satellite/stations";
 import {
   calculateRoute,
+  getRouteProgress,
   reverseGeocode,
   searchPlaces,
   type RouteData,
@@ -259,17 +260,22 @@ export default function Satellite() {
   const [navEndText, setNavEndText] = useState("");
   const [navStartPoint, setNavStartPoint] = useState<GeoPoint | null>(null);
   const [navEndPoint, setNavEndPoint] = useState<GeoPoint | null>(null);
-  const [travelMode, setTravelMode] = useState<TravelMode>("freight");
+  const [routeStartSuggestions, setRouteStartSuggestions] = useState<SearchResult[]>([]);
+  const [routeEndSuggestions, setRouteEndSuggestions] = useState<SearchResult[]>([]);
+  const [travelMode, setTravelMode] = useState<TravelMode>("driving");
   const [navPickMode, setNavPickMode] = useState<"start" | "end" | null>(null);
   const [routeData, setRouteData] = useState<RouteData | null>(null);
   const [routingLoading, setRoutingLoading] = useState(false);
   const [routingError, setRoutingError] = useState("");
-
-  // Simulated route preview playback (not a vehicle GPS feed).
-  const [isSimulatingNav, setIsSimulatingNav] = useState(false);
-  const [simStepIndex, setSimStepIndex] = useState(0);
-  const [simulatedVehiclePos, setSimulatedVehiclePos] = useState<[number, number] | null>(null);
-  const [simulatedSpeedKmh, setSimulatedSpeedKmh] = useState(48);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [liveGpsPosition, setLiveGpsPosition] = useState<GeoPoint | null>(null);
+  const [liveGpsAccuracy, setLiveGpsAccuracy] = useState<number | null>(null);
+  const [liveGpsHeading, setLiveGpsHeading] = useState(0);
+  const [liveGpsSpeedKmh, setLiveGpsSpeedKmh] = useState<number | null>(null);
+  const [gpsError, setGpsError] = useState("");
+  const [routeProgress, setRouteProgress] = useState<ReturnType<typeof getRouteProgress> | null>(null);
+  const [activeRouteStepIndex, setActiveRouteStepIndex] = useState(0);
+  const navPickRequestRef = useRef(0);
 
   // Sentinel-2 Live Scene & Polygon Field Drawing states
   const [currentLocation, setCurrentLocation] = useState<Place>({
@@ -291,6 +297,8 @@ export default function Satellite() {
   const [analysisError, setAnalysisError] = useState("");
   const [sample, setSample] = useState<{ point: GeoPoint; values: Partial<Record<SpectralIndex, number | null>> } | null>(null);
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleError, setSampleError] = useState("");
+  const sampleRequestRef = useRef(0);
 
   // Saved Fields & Alerts from Supabase
   const [savedFields, setSavedFields] = useState<SatelliteField[]>([]);
@@ -430,150 +438,197 @@ export default function Satellite() {
     }
   };
 
-  // Locate User
+  // Locate the device for centring the map.
   const locateMe = () => {
-    if (!navigator.geolocation) {
-      toast.error("Geolocation not supported by your browser");
-      return;
-    }
+    if (!navigator.geolocation) { toast.error("Geolocation is not supported by this browser."); return; }
     toast.loading("Acquiring GPS fix…", { id: "gps" });
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        toast.dismiss("gps");
-        const pt = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        const label = await reverseGeocode(pt);
-        setCurrentLocation({ ...pt, label });
-        setMapCenter([pt.lat, pt.lon]);
-        setMapZoom(14);
-        toast.success("Location acquired", { description: label });
-      },
-      (err) => {
-        toast.dismiss("gps");
-        toast.error("Could not obtain GPS location: " + err.message);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      toast.dismiss("gps");
+      const point = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      const label = await reverseGeocode(point);
+      setCurrentLocation({ ...point, label });
+      setMapCenter([point.lat, point.lon]);
+      setMapZoom(16);
+      toast.success("GPS position acquired", { description: label + " · reported accuracy ±" + Math.round(pos.coords.accuracy) + " m" });
+    }, (error) => { toast.dismiss("gps"); toast.error("Could not obtain GPS location: " + error.message); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   };
 
-  // Calculate a road route from the live routing provider, or use a dated cached
-  // route when offline. A cached route is never represented as live navigation.
+  const handleSetGpsOrigin = () => {
+    if (!navigator.geolocation) { toast.error("GPS is not supported by this browser."); return; }
+    toast.loading("Getting a precise GPS origin…", { id: "route-origin-gps" });
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      toast.dismiss("route-origin-gps");
+      const point = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      const accuracy = pos.coords.accuracy;
+      if (!Number.isFinite(accuracy) || accuracy > 75) { toast.error("GPS accuracy is too low for route guidance", { description: "Current reported accuracy is ±" + Math.round(accuracy) + " m. Improve GPS reception and retry." }); return; }
+      setNavStartPoint(point);
+      setRouteStartSuggestions([]);
+      setNavStartText("GPS origin · ±" + Math.round(accuracy) + " m");
+      setMapCenter([point.lat, point.lon]);
+      setMapZoom(16);
+      try { const label = await reverseGeocode(point); setNavStartText(label + " · GPS ±" + Math.round(accuracy) + " m"); } catch { /* coordinates remain selected */ }
+      toast.success("GPS origin selected", { description: "Accuracy ±" + Math.round(accuracy) + " m" });
+    }, (error) => { toast.dismiss("route-origin-gps"); toast.error("Could not acquire GPS origin: " + error.message); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  };
+
+  const chooseRouteSuggestion = (result: SearchResult, endpoint: "start" | "end") => {
+    const point = { lat: result.lat, lon: result.lon };
+    if (endpoint === "start") { setNavStartPoint(point); setNavStartText(result.displayName); setRouteStartSuggestions([]); }
+    else { setNavEndPoint(point); setNavEndText(result.displayName); setRouteEndSuggestions([]); }
+  };
+
   const handleCalculateRoute = async () => {
-    if (!navStartPoint || !navEndPoint) {
-      toast.error("Please specify both origin and destination points.");
-      return;
-    }
+    if (routingLoading) return;
     setRoutingLoading(true);
     setRoutingError("");
     setOfflineRouteInfo(null);
-    const routeType = travelMode === "walking" ? "walking" : travelMode === "tractor" ? "tractor" : travelMode === "freight" ? "freight" : "road";
-
-    const loadCachedRoute = async () => {
-      const cached = await getCachedNavigationRoute(navStartPoint, navEndPoint, travelMode);
-      if (!cached) throw new Error("No saved route is available for these exact endpoints and travel mode.");
-      setRouteData(cached.route);
-      setOfflineRouteInfo(cached);
-      setIsSimulatingNav(false);
-      setSimulatedVehiclePos(null);
-      setSimStepIndex(0);
-      toast.message("Showing a saved route", {
-        description: `Cached ${routeCacheAgeMinutes(cached)} minutes ago. This is not a live route or traffic update.`,
-      });
-    };
-
     try {
-      if (!navigator.onLine) {
-        await loadCachedRoute();
-        return;
+      let startPoint = navStartPoint;
+      let endPoint = navEndPoint;
+      if (!startPoint) {
+        if (!navStartText.trim()) throw new Error("Enter an origin, use GPS, or pick the origin on the map.");
+        const matches = await searchPlaces(navStartText);
+        if (!matches.length) throw new Error("No origin was found. Try a more precise place name or pick it on the map.");
+        if (matches.length > 1) { setRouteStartSuggestions(matches); setRoutingError("Choose the exact origin from the matching places below."); return; }
+        startPoint = { lat: matches[0].lat, lon: matches[0].lon };
+        setNavStartPoint(startPoint);
+        setNavStartText(matches[0].displayName);
       }
-      const route = await calculateRoute(navStartPoint, navEndPoint, travelMode);
+      if (!endPoint) {
+        if (!navEndText.trim()) throw new Error("Enter a destination or pick it on the map.");
+        const matches = await searchPlaces(navEndText);
+        if (!matches.length) throw new Error("No destination was found. Try a more precise place name or pick it on the map.");
+        if (matches.length > 1) { setRouteEndSuggestions(matches); setRoutingError("Choose the exact destination from the matching places below."); return; }
+        endPoint = { lat: matches[0].lat, lon: matches[0].lon };
+        setNavEndPoint(endPoint);
+        setNavEndText(matches[0].displayName);
+      }
+      if (!startPoint || !endPoint) throw new Error("Both route endpoints must resolve to coordinates.");
+      const routeType = travelMode === "walking" ? "walking" : travelMode === "tractor" ? "tractor" : travelMode === "freight" ? "freight" : "road";
+      const loadCachedRoute = async () => {
+        const cached = await getCachedNavigationRoute(startPoint!, endPoint!, travelMode);
+        if (!cached) throw new Error("No saved route is available for these exact endpoints and travel mode.");
+        setRouteData(cached.route);
+        setOfflineRouteInfo(cached);
+        setIsNavigating(false);
+        setLiveGpsPosition(null);
+        setRouteProgress(null);
+        setActiveRouteStepIndex(0);
+        toast.message("Showing a saved route", { description: "Cached " + routeCacheAgeMinutes(cached) + " minutes ago. This route is not live and has no traffic information." });
+      };
+      if (!navigator.onLine) { await loadCachedRoute(); return; }
+      const route = await calculateRoute(startPoint, endPoint, travelMode);
       setRouteData(route);
-      setSimStepIndex(0);
-      setIsSimulatingNav(false);
-      setSimulatedVehiclePos(null);
-      try {
-        await cacheNavigationRoute({
-          origin: navStartPoint,
-          destination: navEndPoint,
-          mode: travelMode,
-          route,
-          provider: "OSRM public demo routing service",
-        });
-      } catch (cacheError) {
-        console.warn("Route could not be saved to the offline browser cache:", cacheError);
-      }
-      try {
-        await saveSharedRoadRoute({
-          routeType,
-          origin: navStartPoint,
-          destination: navEndPoint,
-          geometry: route.geometry,
-          distanceM: route.distanceKm * 1000,
-          durationS: route.durationMinutes * 60,
-          provider: "OSRM public demo routing service",
-        });
-      } catch (saveError) {
-        console.warn("Route could not be saved to the shared route registry:", saveError);
-      }
-      toast.success("Road route calculated", {
-        description: `${route.distanceKm} km · planning estimate ${route.durationMinutes} min. Traffic and heavy-vehicle restrictions are not verified.`,
-      });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to calculate navigation route.";
-      try {
-        await loadCachedRoute();
-      } catch (cacheError) {
-        const cacheMessage = cacheError instanceof Error ? cacheError.message : "";
-        setRoutingError(`${message} ${cacheMessage}`.trim());
-        toast.error("Routing unavailable", { description: `${message} ${cacheMessage}`.trim() });
-      }
-    } finally {
-      setRoutingLoading(false);
-    }
+      setIsNavigating(false);
+      setLiveGpsPosition(null);
+      setRouteProgress(null);
+      setActiveRouteStepIndex(0);
+      try { await cacheNavigationRoute({ origin: startPoint, destination: endPoint, mode: travelMode, route, provider: route.provider }); }
+      catch (error) { console.warn("Route could not be saved to the offline browser cache:", error); }
+      try { await saveSharedRoadRoute({ routeType, origin: startPoint, destination: endPoint, geometry: route.geometry, distanceM: route.distanceKm * 1000, durationS: route.durationMinutes * 60, provider: route.provider }); }
+      catch (error) { console.warn("Route could not be saved to the shared route registry:", error); }
+      toast.success("Road route calculated", { description: route.distanceKm.toFixed(2) + " km · routing estimate " + route.durationMinutes + " min · traffic not included." });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not calculate this route.";
+      setRoutingError(message);
+      toast.error("Routing unavailable", { description: message });
+    } finally { setRoutingLoading(false); }
   };
 
-  // Route preview playback is a visual simulation, not a vehicle GPS feed.
-  useEffect(() => {
-    if (!isSimulatingNav || !routeData || !routeData.geometry.length) return;
-
-    let currentIndex = 0;
-    const interval = setInterval(() => {
-      currentIndex += 1;
-      if (currentIndex >= routeData.geometry.length) {
-        setIsSimulatingNav(false);
-        toast.success("Arrived at destination!");
-        clearInterval(interval);
+  const handleStartGpsNavigation = () => {
+    if (!routeData || !navEndPoint) { toast.error("Calculate a route and select its destination before starting GPS navigation."); return; }
+    if (!navigator.geolocation) { toast.error("This browser does not support live GPS navigation."); return; }
+    setRoutingLoading(true);
+    setGpsError("");
+    toast.loading("Acquiring live navigation GPS…", { id: "live-navigation" });
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const start = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      const accuracy = pos.coords.accuracy;
+      if (!Number.isFinite(accuracy) || accuracy > 75) {
+        toast.dismiss("live-navigation");
+        setRoutingLoading(false);
+        toast.error("GPS accuracy is not sufficient to start navigation", { description: "Reported accuracy ±" + Math.round(accuracy) + " m. Improve GPS reception and try again." });
         return;
       }
-      const pos = routeData.geometry[currentIndex];
-      setSimulatedVehiclePos(pos);
-      setMapCenter(pos);
+      try {
+        const refreshedRoute = await calculateRoute(start, navEndPoint, travelMode);
+        setNavStartPoint(start);
+        setNavStartText("Current GPS position · ±" + Math.round(accuracy) + " m");
+        setRouteData(refreshedRoute);
+        setOfflineRouteInfo(null);
+        setLiveGpsPosition(start);
+        setLiveGpsAccuracy(accuracy);
+        setRouteProgress(getRouteProgress(refreshedRoute, start));
+        setActiveRouteStepIndex(0);
+        setIsNavigating(true);
+        setMapCenter([start.lat, start.lon]);
+        setMapZoom(17);
+        toast.success("GPS navigation started", { description: "Route progress will follow the device live GPS fixes." });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not refresh the route from your GPS position.";
+        setGpsError(message);
+        toast.error("Live navigation could not start", { description: message });
+      } finally { toast.dismiss("live-navigation"); setRoutingLoading(false); }
+    }, (error) => {
+      toast.dismiss("live-navigation");
+      setRoutingLoading(false);
+      setGpsError(error.message);
+      toast.error("Live GPS unavailable", { description: error.message });
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  };
 
-      // Estimate current step
-      const stepIdx = Math.min(
-        routeData.steps.length - 1,
-        Math.floor((currentIndex / routeData.geometry.length) * routeData.steps.length)
-      );
-      setSimStepIndex(stepIdx);
-      setSimulatedSpeedKmh(0);
-    }, 800);
+  useEffect(() => {
+    if (!isNavigating || !routeData) return;
+    if (!navigator.geolocation) { setGpsError("This browser does not provide GPS tracking."); setIsNavigating(false); return; }
+    const watchId = navigator.geolocation.watchPosition((pos) => {
+      const point = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      const accuracy = pos.coords.accuracy;
+      setLiveGpsAccuracy(accuracy);
+      setLiveGpsPosition(point);
+      setCurrentLocation({ ...point, label: "Live GPS position" });
+      setMapCenter([point.lat, point.lon]);
+      setMapZoom((zoom) => Math.max(zoom, 16));
+      if (Number.isFinite(pos.coords.heading)) setLiveGpsHeading(pos.coords.heading || 0);
+      if (Number.isFinite(pos.coords.speed) && pos.coords.speed !== null) setLiveGpsSpeedKmh(Math.max(0, pos.coords.speed * 3.6));
+      else setLiveGpsSpeedKmh(null);
+      if (!Number.isFinite(accuracy) || accuracy > 75) { setGpsError("GPS accuracy is ±" + Math.round(accuracy) + " m. Turn guidance is paused until accuracy improves to 75 m or better."); return; }
+      const progress = getRouteProgress(routeData, point);
+      setRouteProgress(progress);
+      setActiveRouteStepIndex(progress.stepIndex);
+      if (progress.distanceFromRouteMeters > 80) setGpsError("You are about " + Math.round(progress.distanceFromRouteMeters) + " m from the planned route. Recalculate from your current GPS position before continuing.");
+      else setGpsError("");
+      if (haversineDistanceMeters(point, navEndPoint || point) <= 35) { setIsNavigating(false); toast.success("You have reached the route destination."); }
+    }, (error) => { setGpsError("GPS tracking stopped: " + error.message); setIsNavigating(false); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [isNavigating, routeData, navEndPoint]);
 
-    return () => clearInterval(interval);
-  }, [isSimulatingNav, routeData]);
+  const handlePickNavPoint = (point: GeoPoint) => {
+    const endpoint = navPickMode;
+    if (!endpoint) return;
+    const requestId = ++navPickRequestRef.current;
+    const provisional = point.lat.toFixed(6) + ", " + point.lon.toFixed(6);
+    if (endpoint === "start") { setNavStartPoint(point); setNavStartText(provisional); setRouteStartSuggestions([]); }
+    else { setNavEndPoint(point); setNavEndText(provisional); setRouteEndSuggestions([]); }
+    setRouteData(null);
+    setOfflineRouteInfo(null);
+    setNavPickMode(null);
+    toast.success(endpoint === "start" ? "Origin point selected" : "Destination point selected", { description: provisional });
+    void reverseGeocode(point).then((label) => {
+      if (requestId !== navPickRequestRef.current) return;
+      if (endpoint === "start") setNavStartText(label);
+      else setNavEndText(label);
+    });
+  };
 
-  // Handle map click for picking navigation points
-  const handlePickNavPoint = async (point: GeoPoint) => {
-    const address = await reverseGeocode(point);
-    if (navPickMode === "start") {
-      setNavStartPoint(point);
-      setNavStartText(address);
-      setNavPickMode(null);
-      toast.success("Origin set: " + address);
-    } else if (navPickMode === "end") {
-      setNavEndPoint(point);
-      setNavEndText(address);
-      setNavPickMode(null);
-      toast.success("Destination set: " + address);
-    }
+  const haversineDistanceMeters = (a: GeoPoint, b: GeoPoint) => {
+    const radians = (value: number) => value * Math.PI / 180;
+    const dLat = radians(b.lat - a.lat);
+    const dLon = radians(b.lon - a.lon);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
+    return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, h)));
   };
 
   // Sentinel Scene Search on location change
