@@ -77,12 +77,6 @@ export function useGeolocation() {
     navigator.geolocation.getCurrentPosition(
       async (result) => {
         if (!active) return;
-        if (result.coords.accuracy && result.coords.accuracy > 1500) {
-          setHasResolved(true);
-          setLoading(false);
-          return;
-        }
-
         const latitude = result.coords.latitude;
         const longitude = result.coords.longitude;
         const cached = readGeoCache();
