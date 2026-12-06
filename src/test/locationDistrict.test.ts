@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildLocationName,
+  isAcceptableGpsAccuracy,
+  resolveDistrictFromNominatim,
+} from "@/lib/location";
+
+describe("district-level location resolution", () => {
+  it("uses the OSM Ghana admin_level=6 boundary name as the district", () => {
+    expect(resolveDistrictFromNominatim({
+      name: "Ablekuma North Municipal Assembly",
+      extratags: { boundary: "administrative", admin_level: "6" },
+      address: {
+        suburb: "Kwashieman",
+        city: "Accra",
+        state: "Greater Accra",
+      },
+    })).toBe("Ablekuma North Municipal Assembly");
+  });
+
+  it("prefers an explicit district or county field over a city and suburb", () => {
+    expect(resolveDistrictFromNominatim({
+      address: {
+        district: "Ablekuma North Municipal",
+        county: "Accra Metropolitan Area",
+        city: "Accra",
+        suburb: "Kwashieman",
+      },
+    })).toBe("Ablekuma North Municipal");
+  });
+
+  it("does not mislabel a suburb, town or city as an administrative district", () => {
+    expect(resolveDistrictFromNominatim({
+      address: {
+        suburb: "Kwashieman",
+        neighbourhood: "Kwashieman Estate",
+        city: "Accra",
+        town: "Accra",
+        state: "Greater Accra",
+      },
+    })).toBe("");
+  });
+
+  it("never substitutes a community or region when the district is missing", () => {
+    expect(buildLocationName({
+      district: "",
+      region: "Greater Accra",
+    })).toBe("District not confirmed");
+  });
+
+  it("displays the district first with the region only as additional context", () => {
+    expect(buildLocationName({
+      district: "Ablekuma North Municipal Assembly",
+      region: "Greater Accra",
+    })).toBe("Ablekuma North Municipal Assembly, Greater Accra");
+  });
+});
+
+describe("GPS accuracy gate", () => {
+  it("accepts a fresh fix with accuracy at or below 150 metres", () => {
+    expect(isAcceptableGpsAccuracy(25)).toBe(true);
+    expect(isAcceptableGpsAccuracy(150)).toBe(true);
+  });
+
+  it("rejects coarse, missing and invalid accuracy readings", () => {
+    expect(isAcceptableGpsAccuracy(151)).toBe(false);
+    expect(isAcceptableGpsAccuracy(2500)).toBe(false);
+    expect(isAcceptableGpsAccuracy(0)).toBe(false);
+    expect(isAcceptableGpsAccuracy(Number.NaN)).toBe(false);
+    expect(isAcceptableGpsAccuracy(null)).toBe(false);
+  });
+});

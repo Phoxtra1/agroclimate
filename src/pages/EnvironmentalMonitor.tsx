@@ -583,7 +583,7 @@ function useEnvironmentState(forecast: any[]): EnvironmentState | null {
 // MAIN ENVIRONMENTAL & AGRORISK COMPONENT
 // =============================================================================
 export default function EnvironmentalMonitor() {
-  const { position } = useGeolocation();
+  const { position, loading: geoLoading, retry: retryLocation } = useGeolocation();
   const { usableForecast: forecast, source: weatherSource, error: weatherError, loading: weatherLoading, refresh: refreshWeather, lastUpdated } = useWeather(position.lat, position.lon);
   const envState = useEnvironmentState(forecast);
   const { latestByMetric: latestFieldMetrics } = useHardwareObservations(["agrorisk", "agroforecast"]);
@@ -602,8 +602,8 @@ export default function EnvironmentalMonitor() {
 
   // AgroRisk Interactive Map States
   const [activeMode, setActiveMode] = useState<"automatic" | "quick" | "boundary" | "incident">("quick");
-  const [mapCenter, setMapCenter] = useState<[number, number]>([position.lat || 5.6037, position.lon || -0.187]);
-  const [mapZoom, setMapZoom] = useState(12);
+  const [mapCenter, setMapCenter] = useState<[number, number]>([0, 0]);
+  const [mapZoom, setMapZoom] = useState(2);
 
   // Map markers & geometries
   const [clickPoint, setClickPoint] = useState<[number, number] | null>(null);
@@ -740,8 +740,9 @@ export default function EnvironmentalMonitor() {
   // Initial load or geolocation change
   useEffect(() => {
     if (forecast.length === 0) { setAgroRiskData(null); setAiAgroRisk(null); setAiEnv(null); }
-    if (position.lat && position.lon && forecast && forecast.length > 0) {
+    if (position.districtVerified && Number.isFinite(position.lat) && Number.isFinite(position.lon) && forecast && forecast.length > 0) {
       setMapCenter([position.lat, position.lon]);
+      setMapZoom(12);
       setClickPoint([position.lat, position.lon]);
       setClickLocationName(position.locationName);
       updateRiskAssessment(position.lat, position.lon, undefined, position.locationName);
@@ -984,16 +985,17 @@ export default function EnvironmentalMonitor() {
         <div className="text-center py-16 text-muted-foreground">
           {weatherLoading && <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-3" />}
           <h1 className="mb-2 font-bold">Agro &amp; Climate Risk Intelligence</h1>
-          <p role="status" className="text-sm">{weatherLoading ? "Loading environmental monitor…" : weatherError || "Current weather unavailable; environmental risk assessment is withheld."}</p>
-          <Button variant="outline" className="mt-4" disabled={weatherLoading} onClick={refreshWeather}><RefreshCw className="mr-2 h-4 w-4" />Retry weather</Button>
+          <p role="status" className="text-sm">{geoLoading ? "Confirming your administrative district…" : position.error || (weatherLoading ? "Loading environmental monitor…" : weatherError || "Current weather unavailable; environmental risk assessment is withheld.")}</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+             <Button variant="outline" disabled={geoLoading} onClick={retryLocation}>Retry location</Button>
+             <Button variant="outline" disabled={weatherLoading || !position.districtVerified} onClick={refreshWeather}><RefreshCw className="mr-2 h-4 w-4" />Retry weather</Button>
+           </div>
         </div>
       </div>
     );
   }
 
-  const locationLabel = position.locationName !== "Unknown"
-    ? position.locationName
-    : `${position.lat.toFixed(2)}°, ${position.lon.toFixed(2)}°`;
+  const locationLabel = position.districtVerified ? position.locationName : "District not confirmed";
 
   // Risk display configuration
   const overallScore = aiAgroRisk?.vulnerabilityScore ?? agroRiskData?.vulnerabilityScore ?? 0;

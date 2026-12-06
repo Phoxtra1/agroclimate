@@ -347,7 +347,7 @@ export default function Weather() {
 
   const currentCrops = CROPS.filter((c) => c.season.includes(currentMonth));
   const isLoading = geoLoading || weatherLoading;
-  const locationIsFresh = position?.source === "gps" || (position?.source === "cached" && !!position.updatedAt && Date.now() - position.updatedAt < 24 * 60 * 60 * 1000);
+  const locationIsFresh = position?.districtVerified === true && position.source === "gps";
   const forecastHasIrrigationInputs = forecast.length >= 3 && forecast.slice(0, 3).every((day) =>
     Number.isFinite(day.evapotranspiration) && Number.isFinite(day.rainMm) &&
     Number.isFinite(day.soilMoisture) && Number.isFinite(day.soilTemperature) &&
@@ -380,13 +380,13 @@ export default function Weather() {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <MapPin className="h-3.5 w-3.5" />
-          <span className="font-medium">{position?.community || position?.locationName || "Accra, Ghana"}</span>
-          {position?.district && <span>• {position.district}</span>}
+          <span className="font-medium">{position?.districtVerified ? position.locationName : "District not confirmed"}</span>
+          {position?.accuracyMeters !== null && position?.accuracyMeters !== undefined && position.districtVerified && <span>• GPS accuracy ±{Math.round(position.accuracyMeters)} m</span>}
           {position?.region && <span>• {position.region}</span>}
           <Badge variant="outline" className="text-[10px]">
-            {position?.source === "gps" ? "GPS location" : position?.source === "cached" ? "Saved location" : "Default location"}
+            {position?.districtVerified ? "Verified district GPS" : "District not confirmed"}
           </Badge>
-          {position?.source !== "gps" && (
+          {!position?.districtVerified && (
             <button onClick={retryLocation} className="text-xs underline underline-offset-2" disabled={geoLoading}>
               Use GPS
             </button>
@@ -404,6 +404,12 @@ export default function Weather() {
         </div>
       </div>
 
+      {!geoLoading && !position?.districtVerified && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+          <span>{position?.error || "A precise GPS fix and confirmed administrative district are required before local weather is shown."}</span>
+          <button onClick={retryLocation} className="text-xs font-medium underline underline-offset-2">Retry location</button>
+        </div>
+      )}
       {weatherError && <p role="status" className="mb-4 text-sm text-warning">{weatherError}</p>}
       {isLoading && !today ? (
         <div className="flex items-center justify-center py-20">

@@ -35,7 +35,7 @@ export default function DroneAdvisory() {
   const [altitude, setAltitude] = useState("50");
   const [advisory, setAdvisory] = useState<FlightAdvisory | null>(null);
   const [loading, setLoading] = useState(false);
-  const { position } = useGeolocation();
+  const { position, retry: retryLocation } = useGeolocation();
   const { usableForecast: forecast, lastUpdated, error: weatherError } = useWeather(position.lat, position.lon);
   const { toast } = useToast();
   const { isNew, markVisited } = useNewTag();
@@ -127,7 +127,10 @@ export default function DroneAdvisory() {
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">Location</label>
-                  <Input value={position.locationName} disabled />
+                  <div className="flex gap-2">
+                     <Input value={position.districtVerified ? position.locationName : "District not confirmed"} disabled />
+                     {!position.districtVerified && <Button type="button" variant="outline" size="sm" onClick={retryLocation}>Retry</Button>}
+                   </div>
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">Aircraft/Drone Type (optional)</label>
@@ -148,7 +151,7 @@ export default function DroneAdvisory() {
                     </div>
                   </div>
                 )}
-                {!forecast[0] && <p role="status" className="text-xs text-warning">{weatherError || "Current weather unavailable. Flight evaluation is withheld."}</p>}
+                {!forecast[0] && <p role="status" className="text-xs text-warning">{position.error || weatherError || "A verified district and current weather are required. Flight evaluation is withheld."}</p>}
                 <Button onClick={evaluate} disabled={loading || !forecast[0]} className="w-full">
                   {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Shield className="h-4 w-4 mr-2" />}
                   Evaluate Flight Safety

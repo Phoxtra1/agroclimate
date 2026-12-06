@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { DashboardHeaderMenu } from "@/components/DashboardHeaderMenu";
 
 export default function Dashboard() {
-  const { position, loading: geoLoading } = useGeolocation();
+  const { position, loading: geoLoading, retry: retryLocation } = useGeolocation();
   const { forecast, usableForecast, loading: weatherLoading, isLive, lastUpdated, observedAt, source, refresh, error: weatherError } = useWeather(position.lat, position.lon);
   const { user } = useAuth();
   const { profile } = useProfile();
@@ -41,9 +41,11 @@ export default function Dashboard() {
             {geoLoading ? (
               <span className="flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Detecting location…</span>
             ) : (
-              <span>{position.locationName}</span>
+              {position.districtVerified ? <span>{position.locationName}</span> : <span className="text-warning">District not confirmed</span>}
             )}
-            {isLive ? (
+            {!position.districtVerified ? (
+              <span className="flex items-center gap-1 text-warning text-xs"><WifiOff className="h-3 w-3" /> Location unverified</span>
+            ) : isLive ? (
               <span className="flex items-center gap-1 text-success text-xs"><Wifi className="h-3 w-3" /> Live provider data</span>
             ) : source === "cache" ? (
               <span className="flex items-center gap-1 text-warning text-xs"><WifiOff className="h-3 w-3" /> Cached data</span>
@@ -60,6 +62,12 @@ export default function Dashboard() {
         />
       </div>
 
+      {!geoLoading && !position.districtVerified && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+          <span>{position.error || "AgroClimate needs a precise GPS fix and a confirmed administrative district before showing local weather."}</span>
+          <Button size="sm" variant="outline" onClick={retryLocation}>Retry location</Button>
+        </div>
+      )}
       {weatherError && <p role="status" className="text-sm text-warning">{weatherError}</p>}
       {/* AgroClimate Intelligence Summary Banner */}
       <AgroClimateIntelligence

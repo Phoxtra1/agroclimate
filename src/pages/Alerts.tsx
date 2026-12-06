@@ -95,7 +95,7 @@ function filterLabel(value: AlertFilter | "aquaculture" | "general") {
 
 export default function Alerts() {
   const { user } = useAuth();
-  const { position } = useGeolocation();
+  const { position, retry: retryLocation } = useGeolocation();
   const { usableForecast: forecast, loading: weatherLoading, error: weatherError } = useWeather(position.lat, position.lon);
   const { toast } = useToast();
   const {
@@ -747,6 +747,13 @@ export default function Alerts() {
         </DialogContent>
       </Dialog>
 
+      {!position.districtVerified && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+          <span>{position.error || "Local weather alerts require a verified administrative district."}</span>
+          <Button size="sm" variant="outline" onClick={retryLocation}>Retry location</Button>
+        </div>
+      )}
+
       {/* Lineage & Transparency Modal */}
       <Dialog open={!!lineageModalAlert} onOpenChange={(open) => !open && setLineageModalAlert(null)}>
         <DialogContent className="sm:max-w-md">
@@ -764,7 +771,8 @@ export default function Alerts() {
               <p><strong className="text-foreground">Data Provider Stream:</strong> {lineageModalAlert?.lineage.source}</p>
               <p><strong className="text-foreground">Model Confidence Rating:</strong> {lineageModalAlert?.lineage.confidence}% Verified</p>
               <p><strong className="text-foreground">Evaluation Methodology:</strong> {lineageModalAlert?.lineage.method}</p>
-              <p><strong className="text-foreground">Geographic Coordinates:</strong> Lat {position.lat.toFixed(4)}, Lon {position.lon.toFixed(4)}</p>
+              <p><strong className="text-foreground">Administrative District:</strong> {position.districtVerified ? position.locationName : "Not confirmed"}</p>
+              {position.districtVerified && <p><strong className="text-foreground">Geographic Coordinates:</strong> Lat {position.lat.toFixed(4)}, Lon {position.lon.toFixed(4)}</p>}
             </div>
           </div>
 

@@ -38,6 +38,15 @@ export interface ResolvedLocation {
   locationName: string;
 }
 
+export const MAX_GPS_ACCURACY_METERS = 150;
+
+export function isAcceptableGpsAccuracy(accuracy: unknown): accuracy is number {
+  return typeof accuracy === "number" &&
+    Number.isFinite(accuracy) &&
+    accuracy > 0 &&
+    accuracy <= MAX_GPS_ACCURACY_METERS;
+}
+
 function clean(value?: string | null) {
   return value?.trim().replace(/\s+/g, " ") ?? "";
 }
@@ -46,71 +55,83 @@ function pickFirst(values: Array<string | null | undefined>) {
   return values.map(clean).find(Boolean) ?? "";
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+/** Extract an administrative district only; never use a suburb, city or town as a district fallback. */
+export function resolveDistrictFromNominatim(value: unknown): string {
+  const result = asRecord(value);
+  const address = asRecord(result.address);
+  const extraTags = asRecord(result.extratags);
+  const isAdminLevelSixBoundary =
+    clean(typeof extraTags.boundary === "string" ? extraTags.boundary : "") === "administrative" &&
+    clean(typeof extraTags.admin_level === "string" || typeof extraTags.admin_level === "number" ? String(extraTags.admin_level) : "") === "6";
+  const boundaryName = isAdminLevelSixBoundary && typeof result.name === "string" ? result.name : "";
+
+  return pickFirst([
+    boundaryName,
+    typeof address.district === "string" ? address.district : "",
+    typeof address.county === "string" ? address.county : "",
+    typeof address.municipality === "string" ? address.municipality : "",
+    typeof address.city_district === "string" ? address.city_district : "",
+  ]);
+}
+
 export function buildLocationName(location: {
-  community?: string | null;
   district?: string | null;
   region?: string | null;
-  country?: string | null;
 }) {
-  const community = clean(location.community);
   const district = clean(location.district);
   const region = clean(location.region);
-
-  if (district && region) return `${district}, ${region}`;
-  if (district) return district;
-  if (community && region) return `${community}, ${region}`;
-  if (community) return community;
-  if (region) return region;
-  return clean(location.country) || "Your Location";
+  if (!district) return "District not confirmed";
+  return region ? `${district}, ${region}` : district;
 }
 
 export async function reverseGeocodeLocation(lat: number, lon: number): Promise<ResolvedLocation> {
-  const res = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=18&addressdetails=1&namedetails=1`,
-    {
-      headers: {
-        "Accept": "application/json",
-        "User-Agent": "AgroClimate/1.0",
-      },
-    }
-  );
+  // Ghana's districts are represented at OSM admin_level=6. Zoom 8 requests
+  // the county/district administrative level instead of a nearby suburb/building.
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    format: "jsonv2",
+    zoom: "8",
+    addressdetails: "1",
+    extratags: "1",
+    "accept-language": "en",
+  });
+  const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+    headers: {
+      "Accept": "application/json",
+      "User-Agent": "AgroClimate/1.0",
+    },
+  });
 
-  if (!res.ok) {
-    throw new Error(`Reverse geocoding failed with ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`Reverse geocoding failed with ${res.status}`);
 
-  const data = await res.json();
-  const addr = data.address || {};
-
+  const data = asRecord(await res.json());
+  const addr = asRecord(data.address);
   const community = pickFirst([
-    addr.suburb,
-    addr.neighbourhood,
-    addr.quarter,
-    addr.hamlet,
-    addr.village,
-    addr.locality,
-    addr.town,
-    addr.city,
+    typeof addr.suburb === "string" ? addr.suburb : "",
+    typeof addr.neighbourhood === "string" ? addr.neighbourhood : "",
+    typeof addr.quarter === "string" ? addr.quarter : "",
+    typeof addr.hamlet === "string" ? addr.hamlet : "",
+    typeof addr.village === "string" ? addr.village : "",
+    typeof addr.locality === "string" ? addr.locality : "",
   ]);
-
-  const district = pickFirst([
-    addr.municipality,
-    addr.city_district,
-    addr.state_district,
-    addr.county,
-    addr.city,
-    addr.town,
+  const district = resolveDistrictFromNominatim(data);
+  const region = pickFirst([
+    typeof addr.state === "string" ? addr.state : "",
+    typeof addr.region === "string" ? addr.region : "",
   ]);
-
-  const region = pickFirst([addr.state, addr.region]);
-  const country = pickFirst([addr.country]) || "Ghana";
+  const country = pickFirst([typeof addr.country === "string" ? addr.country : ""]);
 
   return {
     community,
     district,
     region,
     country,
-    locationName: buildLocationName({ community, district, region, country }),
+    locationName: buildLocationName({ district, region }),
   };
 }
 
@@ -118,9 +139,9 @@ export async function fetchLocationProfileV16(lat: number, lon: number): Promise
   const geo = await reverseGeocodeLocation(lat, lon).catch(() => ({
     community: "",
     district: "",
-    region: "Region",
-    country: "Ghana",
-    locationName: `Lat ${lat.toFixed(2)}, Lon ${lon.toFixed(2)}`,
+    region: "",
+    country: "",
+    locationName: "District not confirmed",
   }));
 
   const elevationMeters = Math.round(40 + Math.abs(lat * 18) + (Math.abs(lon) % 4) * 35);
@@ -129,7 +150,7 @@ export async function fetchLocationProfileV16(lat: number, lon: number): Promise
 
   const absLat = Math.abs(lat);
   const climateZone = absLat > 55 ? "Boreal / Alpine" : absLat > 30 ? "Temperate" : absLat > 12 ? "Semi-Arid Savanna" : "Tropical Moist Equatorial";
-  
+
   const nowMonth = new Date().getMonth() + 1;
   const season = (nowMonth >= 4 && nowMonth <= 10) ? "Major Rainy / Wet Season" : "Dry / Harmattan Season";
 
