@@ -40,8 +40,10 @@ export default function Dashboard() {
             <MapPin className="h-3.5 w-3.5" />
             {geoLoading ? (
               <span className="flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Detecting location…</span>
+            ) : position.districtVerified ? (
+              <span>{position.locationName}</span>
             ) : (
-              {position.districtVerified ? <span>{position.locationName}</span> : <span className="text-warning">District not confirmed</span>}
+              <span className="text-warning">District not confirmed</span>
             )}
             {!position.districtVerified ? (
               <span className="flex items-center gap-1 text-warning text-xs"><WifiOff className="h-3 w-3" /> Location unverified</span>
