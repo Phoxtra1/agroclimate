@@ -102,8 +102,8 @@ export function usePostHarvest() {
       if (entryIds.length === 0) {
         setEntries([]);
       } else {
-        const { data: observations, error: observationError } = await supabase
-          .from("post_harvest_station_observations" as any)
+        const { data: observations, error: observationError } = await (supabase
+          .from("post_harvest_station_observations" as any) as any)
           .select("harvest_entry_id,temperature_c,humidity_pct,observed_at,received_at")
           .eq("user_id", userId)
           .in("harvest_entry_id", entryIds)
