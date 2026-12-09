@@ -199,10 +199,8 @@ export async function reverseGeocodeLocation(lat: number, lon: number, accuracyM
     "accept-language": "en",
   });
   const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
-    headers: {
-      "Accept": "application/json",
-      "User-Agent": "AgroClimate/1.0",
-    },
+    headers: { "Accept": "application/json" },
+    signal: AbortSignal.timeout(12_000),
   });
 
   if (!res.ok) throw new Error(`Reverse geocoding failed with ${res.status}`);

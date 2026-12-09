@@ -34,57 +34,67 @@ function locationFailure(message: string, accuracyMeters: number | null = null):
   return { ...UNAVAILABLE_POSITION, accuracyMeters, error: message };
 }
 
+const ACQUISITION_WINDOW_MS = 60_000;
+
 export function useGeolocation() {
   const [position, setPosition] = useState<GeoPosition>(UNAVAILABLE_POSITION);
-  const [hasResolved, setHasResolved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retryTrigger, setRetryTrigger] = useState(0);
 
   useEffect(() => {
     let active = true;
+    let completed = false;
+    let resolving = false;
+    let watchId: number | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let failure = locationFailure("GPS location timed out. Move to an area with a clearer signal and retry.");
+
+    const stop = () => {
+      if (deadline !== undefined) clearTimeout(deadline);
+      if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
+    };
     const finish = (nextPosition: GeoPosition) => {
-      if (!active) return;
+      if (!active || completed) return;
+      completed = true;
+      stop();
       setPosition(nextPosition);
-      setHasResolved(true);
       setLoading(false);
     };
 
-    if (hasResolved) {
-      setLoading(false);
-      return () => { active = false; };
-    }
-
+    setLoading(true);
     if (!navigator.geolocation) {
       finish(locationFailure("This device or browser does not provide GPS location. Enable location services to identify your district."));
-      return () => { active = false; };
+      return () => { active = false; stop(); };
     }
 
-    navigator.geolocation.getCurrentPosition(
+    // A first timeout or coarse fix is not final: keep listening while the
+    // device warms up its GPS, rather than abandoning acquisition after 15 s.
+    deadline = setTimeout(() => finish(failure), ACQUISITION_WINDOW_MS);
+    watchId = navigator.geolocation.watchPosition(
       async (result) => {
-        if (!active) return;
-        const latitude = result.coords.latitude;
-        const longitude = result.coords.longitude;
-        const accuracy = result.coords.accuracy;
-
+        if (!active || completed || resolving) return;
+        const { latitude, longitude, accuracy } = result.coords;
+        const age = Date.now() - result.timestamp;
+        if (!Number.isFinite(result.timestamp) || age < -5000 || age > ACQUISITION_WINDOW_MS) return;
         if (!isAcceptableGpsAccuracy(accuracy)) {
-          finish(locationFailure(
+          failure = locationFailure(
             `GPS accuracy is currently ${Number.isFinite(accuracy) ? Math.round(accuracy) + " m" : "unknown"}. AgroClimate requires a GPS fix within 150 m before confirming your district. Move to an area with a clearer GPS signal and retry.`,
             Number.isFinite(accuracy) ? accuracy : null,
-          ));
+          );
           return;
         }
 
+        resolving = true;
         try {
           const resolved = await reverseGeocodeLocation(latitude, longitude, accuracy);
-          if (!active) return;
+          if (!active || completed) return;
           if (!resolved.district) {
-            finish(locationFailure(
+            failure = locationFailure(
               "The location service could not identify an administrative district at your GPS coordinates. AgroClimate has withheld local weather and alerts rather than guessing from a suburb or city.",
               accuracy,
-            ));
+            );
             return;
           }
-
           finish({
             lat: latitude,
             lon: longitude,
@@ -96,34 +106,37 @@ export function useGeolocation() {
             source: "gps",
             districtVerified: true,
             accuracyMeters: accuracy,
-            updatedAt: Date.now(),
+            updatedAt: result.timestamp,
             error: "",
           });
         } catch {
-          finish(locationFailure(
+          failure = locationFailure(
             "AgroClimate could not verify your administrative district from GPS. Weather and location-based alerts are withheld until the district can be confirmed.",
             accuracy,
-          ));
+          );
+        } finally {
+          resolving = false;
         }
       },
       (error) => {
-        const message = error.code === error.PERMISSION_DENIED
-          ? "Location permission was denied. Allow precise location access to identify your district."
-          : error.code === error.POSITION_UNAVAILABLE
-            ? "Your device could not obtain a GPS location. Check device location services and retry."
-            : "GPS location timed out. Move to an area with a clearer signal and retry.";
-        finish(locationFailure(message));
+        if (!active || completed) return;
+        if (error.code === error.PERMISSION_DENIED) {
+          finish(locationFailure("Location permission was denied. Allow precise location access to identify your district."));
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          failure = locationFailure("Your device could not obtain a GPS location. Check device location services and retry.");
+        }
+        // Transient POSITION_UNAVAILABLE and TIMEOUT errors do not cancel
+        // the browser's watcher; it can still deliver an accurate fix.
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
     );
-
-    return () => { active = false; };
-  }, [hasResolved, retryTrigger]);
+    if (completed) stop();
+    return () => { active = false; stop(); };
+  }, [retryTrigger]);
 
   const retry = useCallback(() => {
     setPosition(UNAVAILABLE_POSITION);
     setLoading(true);
-    setHasResolved(false);
     setRetryTrigger((previous) => previous + 1);
   }, []);
 
