@@ -9,9 +9,10 @@ export function TodayWeather({ weather }: { weather: WeatherDay }) {
     <div className="rounded-xl bg-gradient-to-br from-sky to-accent p-5 text-accent-foreground">
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm opacity-80">Today's Weather</p>
+          <p className="text-sm opacity-80">{Number.isFinite(weather.currentTemp) ? "Current Conditions" : "Today's Forecast"}</p>
           <p className="text-xs opacity-70">{dayName}, {monthDay}</p>
-          <p className="text-4xl font-bold mt-1">{weather.tempHigh}°C</p>
+          <p className="text-4xl font-bold mt-1">{Number.isFinite(weather.currentTemp) ? weather.currentTemp : weather.tempHigh}°C</p>
+          <p className="text-xs opacity-75">{Number.isFinite(weather.currentTemp) ? `Observed temperature · forecast high ${weather.tempHigh}°C` : "Forecast high"}</p>
           <p className="text-sm opacity-90 mt-1">{weather.description}</p>
         </div>
         <span className="text-6xl">{weather.icon}</span>
