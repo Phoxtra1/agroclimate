@@ -27,6 +27,27 @@ describe("weather hook outage handling", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.lastUpdated?.getTime()).toBe(timestamp);
   });
+  it("never authorizes alerts from a cached provider response, even when its timestamp is recent", async () => {
+    const now = new Date();
+    request.mockResolvedValue({
+      data: {
+        status: "cached",
+        fetchedAt: now.toISOString(),
+        realtime: { data: { time: now.toISOString(), values: { temperature: 29, humidity: 70, windSpeed: 2, precipitationProbability: 20 } } },
+        forecast: { timelines: { daily: [{
+          time: now.toISOString(),
+          values: { temperatureMax: 31, temperatureMin: 24, humidityAvg: 70, windSpeedMax: 2, precipitationProbabilityMax: 20, weatherCodeMax: 1000 }
+        }] } }
+      },
+      error: null,
+    });
+    const { result } = renderHook(() => useWeather(5, -1));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.source).toBe("cache");
+    expect(result.current.isLive).toBe(false);
+    expect(result.current.usableForecast).toEqual([]);
+  });
+
   it("does not carry the previous location's readings into invalid coordinates", async () => {
     request.mockResolvedValue({ data: { status: "unavailable" }, error: null });
     const { result, rerender } = renderHook(({ lat }) => useWeather(lat, -1), { initialProps: { lat: 5 } });
