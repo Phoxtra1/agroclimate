@@ -12,17 +12,17 @@ describe("shared weather requests", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  it("applies Retry-After across screens and locations", async () => {
+  it("shares Retry-After across screens for the same location only", async () => {
     vi.resetModules(); invoke.mockReset();
     invoke.mockResolvedValue({ data: { status: "unavailable", code: "provider_rate_limited", message: "Tomorrow.io rate limit reached", retryAt: new Date(Date.now() + 120000).toISOString() }, error: null });
     const { requestWeather } = await import("@/lib/weatherRequest");
     await requestWeather(5, -1);
-    const second = await requestWeather(6, -1);
+    const second = await requestWeather(5, -1);
     expect(second.data).toMatchObject({ status: "unavailable", code: "provider_rate_limited", message: "Tomorrow.io rate limit reached" });
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves Supabase 404 deployment failures through the shared cooldown", async () => {
+  it("preserves Supabase 404 deployment failures through the same-location cooldown", async () => {
     vi.resetModules(); invoke.mockReset();
     const context = new Response(JSON.stringify({ message: "Function not found" }), {
       status: 404,
@@ -42,6 +42,18 @@ describe("shared weather requests", () => {
       message: expect.stringContaining("was not found"),
     });
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+
+  it("does not let one location's provider cooldown block another GPS location", async () => {
+    vi.resetModules(); invoke.mockReset();
+    invoke.mockResolvedValueOnce({ data: { status: "unavailable", code: "provider_rate_limited", message: "Rate limited", retryAt: new Date(Date.now() + 120000).toISOString() }, error: null });
+    invoke.mockResolvedValueOnce({ data: { status: "live" }, error: null });
+    const { requestWeather } = await import("@/lib/weatherRequest");
+    await requestWeather(5, -1);
+    const otherLocation = await requestWeather(6, -1);
+    expect(otherLocation.data).toMatchObject({ status: "live" });
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   it("does not send malformed coordinates to the backend", async () => {
