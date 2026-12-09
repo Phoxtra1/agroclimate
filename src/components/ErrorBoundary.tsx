@@ -25,6 +25,20 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("ErrorBoundary caught an error:", error, errorInfo);
+    const message = `${error.name}: ${error.message}`;
+    const isChunkFailure = /ChunkLoadError|Loading chunk [\\d]+ failed|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message);
+    if (isChunkFailure) {
+      try {
+        const key = `agroclimate-chunk-recovery:${window.location.pathname}`;
+        const previousAttempt = Number(sessionStorage.getItem(key) || 0);
+        if (!previousAttempt || Date.now() - previousAttempt > 120_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch (recoveryError) {
+        console.warn("Automatic chunk recovery was unavailable:", recoveryError);
+      }
+    }
   }
 
   public handleReset = () => {
