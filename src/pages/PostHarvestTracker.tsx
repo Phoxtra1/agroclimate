@@ -257,6 +257,11 @@ function HarvestList({ entries, onAdvice, onDelete, onCaptureLocation, capturing
                         {risk.days} day{risk.days === 1 ? "" : "s"} since harvest · {e.storage_method || "N/A"} · {e.storage_location || "no location"}
                       </p>
                       <p className="text-xs mt-1">{risk.message}</p>
+                      {risk.storageObservation && (
+                        <p className="text-xs mt-1 text-muted-foreground">
+                          Storage sensor: {risk.storageObservation.temperature_c.toFixed(1)}°C · {risk.storageObservation.humidity_pct.toFixed(1)}% RH · {risk.storageObservationFresh ? "recent reading" : "stale reading"} ({new Date(risk.storageObservation.observed_at).toLocaleString()})
+                        </p>
+                      )}
                       {e.photos && e.photos.length > 0 && (
                         <div className="flex gap-2 mt-2 flex-wrap">
                           {e.photos.map((url, i) => (
@@ -304,6 +309,7 @@ function AdviceModal({ entry, open, onClose }: { entry: HarvestEntry | null; ope
           <p><b>Days stored:</b> {risk.days}</p>
           <p><b>Storage method:</b> {entry.storage_method || "N/A"}</p>
           <p><b>Risk level:</b> {riskBadge(risk.level)}</p>
+          {risk.storageObservation && <p><b>Latest linked storage sensor:</b> {risk.storageObservation.temperature_c.toFixed(1)}°C and {risk.storageObservation.humidity_pct.toFixed(1)}% RH, observed {new Date(risk.storageObservation.observed_at).toLocaleString()} ({risk.storageObservationFresh ? "recent" : "stale"}).</p>}
           <div className="p-3 bg-muted rounded-md text-xs leading-relaxed">
             <strong>Rule-based storage estimate (not sensor-verified):</strong> {risk.message} This estimate uses elapsed time and recorded storage method only. It does not measure storage conditions or establish food safety. Inspect produce and measure actual conditions before making safety decisions.
           </div>
