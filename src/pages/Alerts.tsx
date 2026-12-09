@@ -778,7 +778,7 @@ export default function Alerts() {
           <div className="space-y-3 py-2 text-xs text-muted-foreground">
             <div className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-1">
               <p><strong className="text-foreground">Data Provider Stream:</strong> {lineageModalAlert?.lineage.source}</p>
-              <p><strong className="text-foreground">Model Confidence Rating:</strong> {lineageModalAlert?.lineage.confidence}% Verified</p>
+              <p><strong className="text-foreground">Model Confidence:</strong> {lineageModalAlert?.lineage.confidence == null ? "Not independently calibrated" : `${lineageModalAlert.lineage.confidence}%`}</p>
               <p><strong className="text-foreground">Evaluation Methodology:</strong> {lineageModalAlert?.lineage.method}</p>
               <p><strong className="text-foreground">Administrative District:</strong> {position.districtVerified ? position.locationName : "Not confirmed"}</p>
               {position.districtVerified && <p><strong className="text-foreground">Geographic Coordinates:</strong> Lat {position.lat.toFixed(4)}, Lon {position.lon.toFixed(4)}</p>}
