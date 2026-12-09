@@ -12,7 +12,7 @@ type WeatherFailure = {
 };
 
 const pending = new Map<string, Promise<WeatherResult>>();
-let activeRetry: WeatherFailure | null = null;
+const activeRetries = new Map<string, WeatherFailure>();
 const DEFAULT_COOLDOWN_MS = 60_000;
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -31,13 +31,14 @@ function unavailable(failure: WeatherFailure): WeatherResult {
   };
 }
 
-function rememberFailure(code: string, message: string, requestedRetryAt?: unknown): WeatherResult {
+function rememberFailure(key: string, code: string, message: string, requestedRetryAt?: unknown): WeatherResult {
   const parsedRetryAt = typeof requestedRetryAt === "string" ? Date.parse(requestedRetryAt) : NaN;
   const retryAt = Number.isFinite(parsedRetryAt) && parsedRetryAt > Date.now()
     ? parsedRetryAt
     : Date.now() + DEFAULT_COOLDOWN_MS;
-  activeRetry = { code, message, retryAt };
-  return unavailable(activeRetry);
+  const failure = { code, message, retryAt };
+  activeRetries.set(key, failure);
+  return unavailable(failure);
 }
 
 async function describeInvocationFailure(error: unknown): Promise<{ code: string; message: string }> {
@@ -109,12 +110,12 @@ export function requestWeather(lat: number, lon: number): Promise<WeatherResult>
     }));
   }
 
+  const key = lat.toFixed(3) + "," + lon.toFixed(3);
+  const activeRetry = activeRetries.get(key);
   if (activeRetry && Date.now() < activeRetry.retryAt) {
     return Promise.resolve(unavailable(activeRetry));
   }
-  if (activeRetry && Date.now() >= activeRetry.retryAt) activeRetry = null;
-
-  const key = lat.toFixed(3) + "," + lon.toFixed(3);
+  if (activeRetry && Date.now() >= activeRetry.retryAt) activeRetries.delete(key);
   const existing = pending.get(key);
   if (existing) return existing;
 
@@ -123,7 +124,7 @@ export function requestWeather(lat: number, lon: number): Promise<WeatherResult>
       const result = await supabase.functions.invoke("weather", { body: { lat, lon } });
       if (result.error) {
         const failure = await describeInvocationFailure(result.error);
-        return rememberFailure(failure.code, failure.message);
+        return rememberFailure(key, failure.code, failure.message);
       }
 
       const data = asRecord(result.data);
@@ -132,24 +133,24 @@ export function requestWeather(lat: number, lon: number): Promise<WeatherResult>
       const code = typeof data.code === "string" ? data.code : "weather_provider_unavailable";
 
       if (status === "unavailable") {
-        return rememberFailure(code, message || "Weather data is temporarily unavailable.", data.retryAt);
+        return rememberFailure(key, code, message || "Weather data is temporarily unavailable.", data.retryAt);
       }
 
       const providerRetryAt = typeof data.retryAt === "string" ? Date.parse(data.retryAt) : NaN;
       if (Number.isFinite(providerRetryAt) && providerRetryAt > Date.now()) {
-        activeRetry = {
+        activeRetries.set(key, {
           code,
           message: message || "The weather provider has temporarily limited requests.",
           retryAt: providerRetryAt,
-        };
+        });
       } else {
-        activeRetry = null;
+        activeRetries.delete(key);
       }
 
       return { data, error: null };
     } catch (error) {
       const failure = await describeInvocationFailure(error);
-      return rememberFailure(failure.code, failure.message);
+      return rememberFailure(key, failure.code, failure.message);
     }
   })().finally(() => {
     pending.delete(key);
