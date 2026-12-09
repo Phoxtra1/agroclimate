@@ -100,7 +100,7 @@ export function calculateAgroRiskLocal(
   _lon: number,
   _boundary: [number, number][] | undefined,
   forecast: any[],
-  incidents: { lat: number; lon: number; type: string; date: string }[] = [],
+  _incidents: { lat: number; lon: number; type: string; date: string }[] = [],
   fieldMeasurements: { soilMoisturePct?: number; slopeDegrees?: number; riverLevelPct?: number } = {},
 ): LocalAgroRiskResult {
   const day = forecast?.[0];
