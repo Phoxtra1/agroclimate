@@ -4,7 +4,7 @@ import { weatherIsCurrent } from "@/lib/weatherAvailability";
 import type { WeatherDay } from "@/data/mock-data";
 
 const CACHE_KEY = "agroclimate_weather_cache";
-const CACHE_DURATION = 15 * 60 * 1000;
+const CACHE_DURATION = 5 * 60 * 1000;
 
 interface CachedWeather {
   data: WeatherDay[];
@@ -257,12 +257,12 @@ export function useWeather(lat?: number, lon?: number) {
         const timestamp = Date.parse(data?.fetchedAt || "") || Date.now();
         const observed = data?.realtime?.data?.time ?? null;
         setForecast(forecastDays);
-        setIsLive(data?.status !== "cached");
+        setIsLive(data?.status === "live");
         setError(data?.message || "");
         setLastUpdated(new Date(timestamp));
         setNow(Date.now());
         setObservedAt(typeof observed === "string" ? new Date(observed) : null);
-        setSource(data?.status === "cached" ? "cache" : "live");
+        setSource(data?.status === "live" ? "live" : data?.status === "cached" ? "cache" : "none");
         fallbackCache = { data: forecastDays, timestamp, observedAt: observed, lat: latitude, lon: longitude };
         try {
           localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -286,10 +286,10 @@ export function useWeather(lat?: number, lon?: number) {
       }
     };
 
-    const cacheIsFresh = cached && Date.now() - cached.timestamp < CACHE_DURATION;
-    if (!cacheIsFresh || refreshTrigger > 0) void fetchWeather();
+    // Always attempt a provider refresh on mount; local cache is display-only and never authorizes alerts.
+    void fetchWeather();
 
-    const interval = window.setInterval(() => { void fetchWeather(); }, 10 * 60 * 1000);
+    const interval = window.setInterval(() => { void fetchWeather(); }, 5 * 60 * 1000);
     const clock = window.setInterval(() => setNow(Date.now()), 60000);
     const onWake = () => { if (document.visibilityState === "visible") void fetchWeather(); };
     window.addEventListener("focus", onWake);
@@ -307,7 +307,9 @@ export function useWeather(lat?: number, lon?: number) {
     };
   }, [lat, lon, refreshTrigger]);
 
-  const fresh = !!lastUpdated && now - lastUpdated.getTime() <= 60 * 60 * 1000 && weatherIsCurrent(forecast, now);
+  const retrievalAge = lastUpdated ? now - lastUpdated.getTime() : Number.POSITIVE_INFINITY;
+  const observationAge = observedAt ? now - observedAt.getTime() : Number.POSITIVE_INFINITY;
+  const fresh = source === "live" && retrievalAge >= -5 * 60 * 1000 && retrievalAge <= 5 * 60 * 1000 && observationAge >= -10 * 60 * 1000 && observationAge <= 90 * 60 * 1000 && weatherIsCurrent(forecast, now);
   const usableForecast = useMemo(() => fresh ? forecast : [], [forecast, fresh]);
   return { forecast, usableForecast, fresh, loading, isLive: isLive && fresh, lastUpdated, observedAt, source, refresh, error };
 }
