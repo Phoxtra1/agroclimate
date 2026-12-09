@@ -348,13 +348,21 @@ export default function Weather() {
   const currentCrops = CROPS.filter((c) => c.season.includes(currentMonth));
   const isLoading = geoLoading || weatherLoading;
   const locationIsFresh = position?.districtVerified === true && position.source === "gps";
+  // Irrigation decisions require a live provider forecast and traceable measurements.
+  // Modelled soil values and cached forecasts may be displayed with their provenance,
+  // but they must never authorize a current irrigation recommendation.
   const forecastHasIrrigationInputs = forecast.length >= 3 && forecast.slice(0, 3).every((day) =>
-    Number.isFinite(day.evapotranspiration) && Number.isFinite(day.rainMm) &&
-    Number.isFinite(day.soilMoisture) && Number.isFinite(day.soilTemperature) &&
+    Number.isFinite(day.evapotranspiration) && day.evapotranspirationSource === "provider" &&
+    Number.isFinite(day.rainMm) && day.rainSource === "provider" &&
+    Number.isFinite(day.soilTemperature) && day.soilTemperatureSource === "provider" &&
     Number.isFinite(day.humidity)
   );
-  const advisoryAvailable = forecastHasIrrigationInputs && locationIsFresh &&
-    (source === "live" || (source === "cache" && !!lastUpdated && Date.now() - lastUpdated.getTime() < 60 * 60 * 1000));
+  const hasSoilMoistureEvidence = calibratedStationSoilMoisture !== undefined ||
+    forecast.slice(0, 3).every((day) =>
+      Number.isFinite(day.soilMoisture) && day.soilMoistureSource === "provider"
+    );
+  const advisoryAvailable = isLive && forecastHasIrrigationInputs &&
+    hasSoilMoistureEvidence && locationIsFresh;
 
   return (
     <div className="p-4 lg:p-8 max-w-6xl mx-auto min-h-screen">
