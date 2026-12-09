@@ -3,6 +3,7 @@ export type PremiumComponent =
   | "ai_assistant"
   | "agro_forecast"
   | "agro_inventory"
+  | "produce_safety"
   | "agro_risk"
   | "market_link"
   | "post_harvest"
@@ -46,10 +47,11 @@ export const PLANS: Plan[] = [
       "Full Dipa Assistant",
       "Handler",
       "Post-Harvest Tracker",
+      "Produce & Safety",
       "Market Link",
       "SMS Alerts (currently unavailable)",
     ],
-    components: ["ai_assistant", "handler", "post_harvest", "market_link"],
+    components: ["ai_assistant", "handler", "post_harvest", "market_link", "produce_safety"],
   },
   {
     id: "enterprise",
@@ -59,6 +61,7 @@ export const PLANS: Plan[] = [
     features: [
       "Everything in Pro",
       "Agro Inventory",
+      "Produce & Safety",
       "Agro Forecast",
       "AgroRisk",
       "Flight Advisory",
@@ -67,7 +70,7 @@ export const PLANS: Plan[] = [
       "AGTrans",
     ],
     components: [
-      "ai_assistant", "handler", "post_harvest", "market_link",
+      "ai_assistant", "handler", "post_harvest", "market_link", "produce_safety",
       "agro_inventory", "agro_forecast", "agro_risk",
       "flight_advisory", "agnav", "agtrans",
     ],
@@ -78,6 +81,7 @@ export const COMPONENT_LABELS: Record<PremiumComponent, string> = {
   ai_assistant: "Dipa Assistant",
   agro_forecast: "Agro Forecast",
   agro_inventory: "Agro Inventory",
+  produce_safety: "Produce & Safety",
   agro_risk: "AgroRisk",
   market_link: "Market Link",
   post_harvest: "Post-Harvest Tracker",
