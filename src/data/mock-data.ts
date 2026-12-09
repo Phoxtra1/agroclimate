@@ -5,10 +5,10 @@ export interface WeatherDay {
   tempHigh: number;
   tempLow: number;
   currentTemp?: number; // realtime observed air temperature, separate from forecast high
-  rainProb: number;
+  rainProb?: number;
   description: string;
-  humidity: number;
-  wind: number;
+  humidity?: number;
+  wind?: number;
   // Optional agro-forecast fields
   weatherCode?: number;
   rainMm?: number;
