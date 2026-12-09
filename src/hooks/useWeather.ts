@@ -154,6 +154,7 @@ export function mapRealtimeToWeatherDay(realtime: any): WeatherDay | null {
     icon: weatherCodeMap[code] || "☁️",
     tempHigh,
     tempLow,
+    currentTemp: tempHigh,
     rainProb: rainProbability,
     description: weatherCodeDesc[code] || "Conditions unavailable",
     humidity,
