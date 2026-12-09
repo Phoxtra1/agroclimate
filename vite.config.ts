@@ -96,7 +96,7 @@ export default defineConfig(({ mode }) => {
           {
             urlPattern: ({ request, url }) => request.mode === "navigate" && !url.pathname.startsWith("/~oauth"),
             handler: "NetworkFirst",
-            options: { cacheName: "agroclimate-pages", networkTimeoutSeconds: 4 },
+            options: { cacheName: "agroclimate-pages-v3", networkTimeoutSeconds: 10 },
           },
           {
             // Lazy-loaded application chunks are cached after first visit,
@@ -104,7 +104,7 @@ export default defineConfig(({ mode }) => {
             urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/assets\/.*-[\w-]+\.js$/i.test(url.pathname),
             handler: "CacheFirst",
             options: {
-              cacheName: "agroclimate-app-chunks-v2",
+              cacheName: "agroclimate-app-chunks-v3",
               expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
               cacheableResponse: { statuses: [0, 200] },
             },
