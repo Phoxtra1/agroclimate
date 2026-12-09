@@ -31,7 +31,7 @@ export type RiskLevel = "safe" | "warning" | "danger";
 
 // Compute spoilage risk based on days stored & storage method.
 // Simple, transparent rules — easy for admins to override later.
-export function computeRisk(entry: Pick<HarvestEntry, "harvest_date" | "storage_method" | "risk_override">): {
+export function computeRisk(entry: Pick<HarvestEntry, "harvest_date" | "storage_method" | "risk_override" | "latest_storage_observation">): {
   level: RiskLevel;
   days: number;
   message: string;
