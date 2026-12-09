@@ -118,7 +118,7 @@ export function AgroClimateIntelligence({
       ? "Elevated conditions"
       : alerts.length > 0
         ? "Monitor conditions"
-        : "No significant risk detected";
+        : "No configured threshold crossed in available readings";
 
   if (loading && !today) {
     return <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">Loading current climate intelligence…</div>;
@@ -154,7 +154,7 @@ export function AgroClimateIntelligence({
         </div>
         <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-4">
           {[
-            { label: "Climate", value: `${today.tempHigh}°C now outlook`, Icon: ThermometerSun },
+            { label: "Climate", value: `${today.tempHigh}°C forecast high`, Icon: ThermometerSun },
             { label: "Agriculture", value: maxRain !== null ? `${maxRain}% peak rain chance` : "Unavailable", Icon: Leaf },
             { label: "Environment", value: maxTemp !== null ? `${maxTemp}°C weekly high` : "Unavailable", Icon: CloudRain },
             { label: "Operations", value: maxWind !== null ? `${maxWind} km/h peak wind` : "Unavailable", Icon: Wind },
@@ -180,8 +180,8 @@ export function AgroClimateIntelligence({
           <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/5 p-4">
             <CheckCircle2 className="mt-0.5 h-5 w-5 text-success" />
             <div>
-              <p className="text-sm font-semibold">No significant risk detected</p>
-              <p className="mt-1 text-xs text-muted-foreground">Current weather thresholds do not justify a proactive warning. Continue routine monitoring.</p>
+              <p className="text-sm font-semibold">No configured threshold crossed in available readings</p>
+              <p className="mt-1 text-xs text-muted-foreground">This is not a confirmation that all risks are low. Missing provider measurements are withheld; continue field monitoring.</p>
             </div>
           </div>
         ) : (
