@@ -112,6 +112,7 @@ export function mapTomorrowToWeatherDay(daily: any, index: number): WeatherDay {
 
   return {
     isoDate: daily.time,
+    forecastPeriod: "daily",
     day: index === 0 ? "Today" : days[date.getDay()],
     date: `${months[date.getMonth()]} ${date.getDate()}`,
     icon: weatherCodeMap[code] || "☁️",
@@ -149,6 +150,7 @@ export function mapRealtimeToWeatherDay(realtime: any): WeatherDay | null {
 
   return {
     isoDate: typeof realtime?.data?.time === "string" ? realtime.data.time : now.toISOString(),
+    forecastPeriod: "current",
     day: "Today",
     date: `${months[now.getMonth()]} ${now.getDate()}`,
     icon: weatherCodeMap[code] || "☁️",
@@ -245,10 +247,17 @@ export function useWeather(lat?: number, lon?: number) {
         if (realtimeDay) {
           const existingToday = forecastDays[0];
           if (existingToday) {
-            realtimeDay.tempLow = existingToday.tempLow;
-            realtimeDay.tempHigh = Math.max(existingToday.tempHigh, realtimeDay.tempHigh);
-            forecastDays[0] = realtimeDay;
+            // Keep daily forecast values separate from current observations.
+            // Never replace today's forecast rain probability/humidity/wind with
+            // a point-in-time realtime observation.
+            existingToday.currentTemp = realtimeDay.currentTemp;
+            existingToday.currentHumidity = realtimeDay.humidity;
+            existingToday.currentWind = realtimeDay.wind;
+            existingToday.currentRainProb = realtimeDay.rainProb;
+            existingToday.currentRainMm = realtimeDay.rainMm;
           } else {
+            // A realtime observation is not a daily forecast. It can be shown
+            // as a current reading, but it must not authorize forecast advice.
             forecastDays.unshift(realtimeDay);
           }
         }
@@ -311,6 +320,9 @@ export function useWeather(lat?: number, lon?: number) {
   const retrievalAge = lastUpdated ? now - lastUpdated.getTime() : Number.POSITIVE_INFINITY;
   const observationAge = observedAt ? now - observedAt.getTime() : Number.POSITIVE_INFINITY;
   const fresh = source === "live" && retrievalAge >= -5 * 60 * 1000 && retrievalAge <= 5 * 60 * 1000 && observationAge >= -10 * 60 * 1000 && observationAge <= 90 * 60 * 1000 && weatherIsCurrent(forecast, now);
-  const usableForecast = useMemo(() => fresh ? forecast : [], [forecast, fresh]);
+  const usableForecast = useMemo(
+    () => fresh ? forecast.filter((day) => day.forecastPeriod !== "current") : [],
+    [forecast, fresh],
+  );
   return { forecast, usableForecast, fresh, loading, isLive: isLive && fresh, lastUpdated, observedAt, source, refresh, error };
 }
