@@ -38,7 +38,7 @@ export interface EnrichedAlert extends Alert {
   auditLog: AlertAuditEntry[];
   lineage: {
     source: string;
-    confidence: number;
+    confidence: number | null;
     method: string;
   };
 }
@@ -52,11 +52,24 @@ function createAlertId(prefix: string, location: string, date: string) {
   return `${prefix}-${loc}-${date}`;
 }
 
+function weatherEvidenceFingerprint(forecast: WeatherDay[]): string {
+  const evidence = forecast.slice(0, 3).map((day) => [
+    day.isoDate, day.tempHigh, day.tempLow, day.rainProb, day.rainMm,
+    day.humidity, day.wind, day.weatherCode,
+  ].join(":")).join("|");
+  let hash = 2166136261;
+  for (let i = 0; i < evidence.length; i++) {
+    hash ^= evidence.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 // Generate multi-domain alerts from real weather data
 function generateWeatherAlerts(forecast: WeatherDay[], location: string): Alert[] {
   const alerts: Alert[] = [];
-  const dk = dateKey();
-  const timeStr = "Just now";
+  const dk = dateKey() + "-" + weatherEvidenceFingerprint(forecast);
+  const timeStr = "Based on latest weather feed";
 
   if (!forecast || forecast.length === 0) return alerts;
   const today = forecast[0];
@@ -254,12 +267,22 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
     if (!weatherIsCurrent(forecast)) return;
     const dynamicAlerts = generateWeatherAlerts(forecast, location);
     const critical = dynamicAlerts.filter(a => a.type === "danger");
+    const notifiedKey = "agroclimate_weather_notifications";
+    let notified: string[] = [];
+    try { notified = JSON.parse(localStorage.getItem(notifiedKey) || "[]"); } catch { notified = []; }
+    const newlyNotified: string[] = [];
     critical.forEach(a => {
       const state = alertStates.find(s => s.alert_id === a.id);
-      if (!state?.is_read && !state?.is_dismissed) {
-        try { new Notification(a.title, { body: a.message, icon: "/placeholder.svg" }); } catch {}
+      if (!state?.is_read && !state?.is_dismissed && !notified.includes(a.id)) {
+        try {
+          new Notification(a.title, { body: a.message, icon: "/placeholder.svg" });
+          newlyNotified.push(a.id);
+        } catch {}
       }
     });
+    if (newlyNotified.length) {
+      try { localStorage.setItem(notifiedKey, JSON.stringify([...notified, ...newlyNotified].slice(-200))); } catch {}
+    }
   }, [forecast, location, alertStates]);
 
   // SMS broadcasts remain disabled. Loading alerts must never initiate a broadcast;
@@ -329,7 +352,7 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
     aiAdvisory.forEach((adv) => {
       adv.proactiveAlerts.forEach((pa, idx) => {
         list.push({
-          id: `ai-alert-${adv.category}-${idx}-${dateKey()}`,
+          id: `ai-alert-${adv.category}-${idx}-${dateKey()}-${weatherEvidenceFingerprint(forecast || [])}`,
           type: pa.type,
           title: pa.title,
           message: pa.message,
@@ -354,10 +377,19 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
     else if (isRead) lifecycleState = "acknowledged";
 
     const isAi = (a as any).isAiBacked;
+    const isWeatherDerived = /^(weather|crop|livestock|env|flight)-/.test(a.id);
     const lineage = {
-      source: isAi ? "Dipa Neural Advisory Engine" : a.id.startsWith("weather-") ? "ECMWF Global Meteorological Model" : "AgroClimate Real-Time Feed",
-      confidence: isAi ? 95 : a.type === "danger" ? 92 : 88,
-      method: "Multi-factor threshold scoring & microclimate evaluation",
+      source: isAi
+        ? "Dipa AI analysis using Tomorrow.io weather data"
+        : isWeatherDerived
+          ? "Tomorrow.io weather API + AgroClimate rules"
+          : "AgroClimate disaster alert record",
+      confidence: null,
+      method: isAi
+        ? "AI interpretation of supplied weather evidence; not independently calibrated"
+        : isWeatherDerived
+          ? "Explicit thresholds applied to dated provider values"
+          : "External or administrator-issued alert record",
     };
 
     const auditLog: AlertAuditEntry[] = [
