@@ -61,6 +61,14 @@ export const lovableProvider: DipaProvider = {
     const prompt = `Analyze the 7-day weather forecast for the location: ${location}.
 Forecast data: ${JSON.stringify(forecast)}.
 
+Evidence rules:
+- Use only the supplied dated weather observations and forecast values. Every alert must identify the actual value, forecast period, and location that triggered it.
+- Never invent live sensor readings, soil moisture, soil temperature, water levels, air quality, crop disease presence, pest outbreaks, or field observations. Values marked "estimated" are estimates, not measurements.
+- Weather can indicate conditions that may increase crop or livestock stress; do not diagnose disease or claim an outbreak from weather alone.
+- If the supplied data does not support a meaningful assessment for a category (especially aquaculture, disease, flood, or flight safety), explicitly say that evidence is insufficient and do not manufacture a risk score, warning, or alert for it.
+- Do not return generic "status stable", "conditions normal", or success alerts merely to fill a category. Return only meaningful, evidence-supported alerts and advice.
+- Do not reuse prior advice or present cached analysis as a new assessment. Explain what has materially changed when the current readings differ from the previous assessment.
+
 Perform a comprehensive agricultural risk assessment and generate proactive alerts for each of the following 6 categories:
 1. "weather"
 2. "crop"
