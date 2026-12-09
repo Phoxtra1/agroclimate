@@ -104,12 +104,14 @@ export function AgroClimateIntelligence({
   observedAt: Date | null;
   lastUpdated: Date | null;
 }) {
-  const alerts = buildAlerts(forecast, isLive);
-  const today = forecast[0];
+  // Cached or estimated readings may remain visible elsewhere, but cannot trigger live alerts.
+  const liveForecast = isLive ? forecast : [];
+  const alerts = isLive ? buildAlerts(liveForecast, true) : [];
+  const today = liveForecast[0];
   const timestamp = observedAt ?? lastUpdated;
-  const maxRain = forecast.length ? Math.max(...forecast.map((day) => day.rainProb)) : null;
-  const maxTemp = forecast.length ? Math.max(...forecast.map((day) => day.tempHigh)) : null;
-  const maxWind = forecast.length ? Math.max(...forecast.map((day) => day.wind)) : null;
+  const maxRain = liveForecast.length ? Math.max(...liveForecast.map((day) => day.rainProb)) : null;
+  const maxTemp = liveForecast.length ? Math.max(...liveForecast.map((day) => day.tempHigh)) : null;
+  const maxWind = liveForecast.length ? Math.max(...liveForecast.map((day) => day.wind)) : null;
   const condition = alerts.some((alert) => alert.severity === "Critical")
     ? "Action required"
     : alerts.some((alert) => alert.severity === "Warning")
