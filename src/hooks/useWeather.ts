@@ -81,8 +81,8 @@ export function getDeterministicAgroMetrics(
 
 export function isUsableDailyForecast(daily: any): boolean {
   const values = daily?.values || {};
-  const hasHigh = isFiniteNumber(values.temperatureMax) || isFiniteNumber(values.temperature);
-  const hasLow = isFiniteNumber(values.temperatureMin) || isFiniteNumber(values.temperature);
+  const hasHigh = isFiniteNumber(values.temperatureMax);
+  const hasLow = isFiniteNumber(values.temperatureMin);
   return typeof daily?.time === "string" && Number.isFinite(Date.parse(daily.time)) && hasHigh && hasLow;
 }
 
@@ -94,14 +94,15 @@ export function mapTomorrowToWeatherDay(daily: any, index: number): WeatherDay {
   const values = daily.values || {};
   const code = isFiniteNumber(values.weatherCodeMax) ? values.weatherCodeMax : 0;
 
-  const tempHigh = Math.round(values.temperatureMax ?? values.temperature);
-  const tempLow = Math.round(values.temperatureMin ?? values.temperature);
-  const humidity = Math.round(isFiniteNumber(values.humidityMax) ? values.humidityMax : isFiniteNumber(values.humidityAvg) ? values.humidityAvg : 60);
-  const windSpeedMps = isFiniteNumber(values.windSpeedMax) ? values.windSpeedMax : isFiniteNumber(values.windSpeedAvg) ? values.windSpeedAvg : 0;
-  const windKmh = Math.round(windSpeedMps * 3.6);
-  const rainProb = Math.round(isFiniteNumber(values.precipitationProbabilityMax) ? values.precipitationProbabilityMax : isFiniteNumber(values.precipitationProbabilityAvg) ? values.precipitationProbabilityAvg : 0);
+  const tempHigh = Math.round(values.temperatureMax);
+  const tempLow = Math.round(values.temperatureMin);
+  const humidityValue = isFiniteNumber(values.humidityAvg) ? values.humidityAvg : isFiniteNumber(values.humidityMax) ? values.humidityMax : undefined;
+  const windSpeedMps = isFiniteNumber(values.windSpeedAvg) ? values.windSpeedAvg : isFiniteNumber(values.windSpeedMax) ? values.windSpeedMax : undefined;
+  const rainProbability = isFiniteNumber(values.precipitationProbabilityMax) ? values.precipitationProbabilityMax : isFiniteNumber(values.precipitationProbabilityAvg) ? values.precipitationProbabilityAvg : undefined;
   const rawRain = isFiniteNumber(values.rainAccumulationSum) ? values.rainAccumulationSum : undefined;
-  const agro = getDeterministicAgroMetrics(tempHigh, humidity, windSpeedMps, rainProb, rawRain);
+  const humidity = humidityValue === undefined ? undefined : Math.round(humidityValue);
+  const windKmh = windSpeedMps === undefined ? undefined : Math.round(windSpeedMps * 3.6);
+  const rainProb = rainProbability === undefined ? undefined : Math.round(rainProbability);
 
   const providerEt = isFiniteNumber(values.evapotranspiration) ? values.evapotranspiration : undefined;
   const providerSoilMoisture = isFiniteNumber(values.soilMoistureVolumetric0To10)
@@ -121,14 +122,14 @@ export function mapTomorrowToWeatherDay(daily: any, index: number): WeatherDay {
     humidity,
     wind: windKmh,
     weatherCode: code,
-    rainMm: rawRain !== undefined ? Math.round(rawRain * 10) / 10 : agro.rainMm,
-    rainSource: rawRain !== undefined ? "provider" : "estimated",
-    evapotranspiration: providerEt !== undefined ? Math.round(providerEt * 100) / 100 : agro.evapotranspiration,
-    evapotranspirationSource: providerEt !== undefined ? "provider" : "estimated",
-    soilMoisture: providerSoilMoisture !== undefined ? Math.round(providerSoilMoisture * 100) : agro.soilMoisture,
-    soilTemperature: providerSoilTemperature !== undefined ? Math.round(providerSoilTemperature) : agro.soilTemperature,
-    soilMoistureSource: providerSoilMoisture !== undefined ? "provider" : "estimated",
-    soilTemperatureSource: providerSoilTemperature !== undefined ? "provider" : "estimated",
+    rainMm: rawRain !== undefined ? Math.round(rawRain * 10) / 10 : undefined,
+    rainSource: rawRain !== undefined ? "provider" : undefined,
+    evapotranspiration: providerEt !== undefined ? Math.round(providerEt * 100) / 100 : undefined,
+    evapotranspirationSource: providerEt !== undefined ? "provider" : undefined,
+    soilMoisture: providerSoilMoisture !== undefined ? Math.round(providerSoilMoisture * 100) : undefined,
+    soilTemperature: providerSoilTemperature !== undefined ? Math.round(providerSoilTemperature) : undefined,
+    soilMoistureSource: providerSoilMoisture !== undefined ? "provider" : undefined,
+    soilTemperatureSource: providerSoilTemperature !== undefined ? "provider" : undefined,
   };
 }
 
@@ -140,12 +141,11 @@ export function mapRealtimeToWeatherDay(realtime: any): WeatherDay | null {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const tempHigh = Math.round(values.temperature);
   const tempLow = tempHigh;
-  const humidity = Math.round(isFiniteNumber(values.humidity) ? values.humidity : 60);
-  const windSpeedMps = isFiniteNumber(values.windSpeed) ? values.windSpeed : 0;
-  const windKmh = Math.round(windSpeedMps * 3.6);
-  const rainProbability = Math.round(isFiniteNumber(values.precipitationProbability) ? values.precipitationProbability : 0);
+  const humidity = isFiniteNumber(values.humidity) ? Math.round(values.humidity) : undefined;
+  const windSpeedMps = isFiniteNumber(values.windSpeed) ? values.windSpeed : undefined;
+  const windKmh = windSpeedMps === undefined ? undefined : Math.round(windSpeedMps * 3.6);
+  const rainProbability = isFiniteNumber(values.precipitationProbability) ? Math.round(values.precipitationProbability) : undefined;
   const rawRain = isFiniteNumber(values.rainAccumulation) ? values.rainAccumulation : undefined;
-  const agro = getDeterministicAgroMetrics(tempHigh, humidity, windSpeedMps, rainProbability, rawRain);
 
   return {
     isoDate: typeof realtime?.data?.time === "string" ? realtime.data.time : now.toISOString(),
@@ -160,14 +160,14 @@ export function mapRealtimeToWeatherDay(realtime: any): WeatherDay | null {
     humidity,
     wind: windKmh,
     weatherCode: code,
-    rainMm: rawRain !== undefined ? Math.round(rawRain * 10) / 10 : agro.rainMm,
-    rainSource: rawRain !== undefined ? "provider" : "estimated",
-    evapotranspiration: agro.evapotranspiration,
-    evapotranspirationSource: "estimated",
-    soilMoisture: agro.soilMoisture,
-    soilTemperature: agro.soilTemperature,
-    soilMoistureSource: "estimated",
-    soilTemperatureSource: "estimated",
+    rainMm: rawRain !== undefined ? Math.round(rawRain * 10) / 10 : undefined,
+    rainSource: rawRain !== undefined ? "provider" : undefined,
+    evapotranspiration: undefined,
+    evapotranspirationSource: undefined,
+    soilMoisture: undefined,
+    soilTemperature: undefined,
+    soilMoistureSource: undefined,
+    soilTemperatureSource: undefined,
   };
 }
 
