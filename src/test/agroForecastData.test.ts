@@ -39,6 +39,7 @@ describe("AgroForecast metric provenance and units", () => {
     }, 0);
 
     expect(day.wind).toBe(18);
+    expect(day.forecastPeriod).toBe("daily");
     expect(day.rainSource).toBe("provider");
     expect(day.evapotranspiration).toBeUndefined();
     expect(day.evapotranspirationSource).toBeUndefined();
