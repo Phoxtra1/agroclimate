@@ -4,7 +4,12 @@ export interface WeatherDay {
   icon: string;
   tempHigh: number;
   tempLow: number;
-  currentTemp?: number; // realtime observed air temperature, separate from forecast high
+  currentTemp?: number; // realtime observed air temperature, separate from daily forecast high
+  currentHumidity?: number;
+  currentWind?: number;
+  currentRainProb?: number;
+  currentRainMm?: number;
+  forecastPeriod?: "daily" | "current";
   rainProb?: number;
   description: string;
   humidity?: number;
