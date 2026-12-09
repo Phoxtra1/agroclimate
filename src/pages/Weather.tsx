@@ -323,7 +323,7 @@ function SoilStatusBadge({ status }: { status: CropWaterAdvisory["soilStatus"] }
 // ────────────────────────────────────────────────────────────
 export default function Weather() {
   const { position, loading: geoLoading, retry: retryLocation } = useGeolocation();
-  const { forecast, source, loading: weatherLoading, lastUpdated, refresh, error: weatherError } = useWeather(
+  const { forecast, source, isLive, loading: weatherLoading, lastUpdated, refresh, error: weatherError } = useWeather(
     position?.lat,
     position?.lon
   );
@@ -393,8 +393,8 @@ export default function Weather() {
           )}
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className={source === "live" ? "text-green-600 font-medium" : "text-amber-600 font-medium"}>
-            {source === "live" ? "Live provider data" : source === "cache" ? "Cached provider data" : "Provider data unavailable"}
+          <span className={isLive ? "text-success font-medium" : "text-warning font-medium"}>
+            {isLive ? "Live" : source === "cache" ? "Cached provider data" : "Provider data unavailable"}
           </span>
           {lastUpdated && (
             <span>

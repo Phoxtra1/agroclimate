@@ -48,7 +48,7 @@ export default function Dashboard() {
             {!position.districtVerified ? (
               <span className="flex items-center gap-1 text-warning text-xs"><WifiOff className="h-3 w-3" /> Location unverified</span>
             ) : isLive ? (
-              <span className="flex items-center gap-1 text-success text-xs"><Wifi className="h-3 w-3" /> Live provider data</span>
+              <span className="flex items-center gap-1 text-success text-xs"><Wifi className="h-3 w-3" /> Live</span>
             ) : source === "cache" ? (
               <span className="flex items-center gap-1 text-warning text-xs"><WifiOff className="h-3 w-3" /> Cached data</span>
             ) : (
