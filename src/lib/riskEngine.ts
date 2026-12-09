@@ -10,12 +10,13 @@ interface WeatherSignals {
 }
 
 export function floodRisk(s: WeatherSignals & { riverLevelPct?: number }): RiskAssessment {
+  if (s.rainProb === undefined && s.riverLevelPct === undefined) throw new Error("Flood screening requires provider rainfall probability or a measured river level.");
   let score = 0;
-  if ((s.rainProb ?? 0) > 70) score += 35;
-  else if ((s.rainProb ?? 0) > 40) score += 18;
-  if ((s.riverLevelPct ?? 0) > 80) score += 45;
-  else if ((s.riverLevelPct ?? 0) > 60) score += 25;
-  if ((s.humidity ?? 0) > 85) score += 10;
+  if (s.rainProb !== undefined && s.rainProb > 70) score += 35;
+  else if (s.rainProb !== undefined && s.rainProb > 40) score += 18;
+  if (s.riverLevelPct !== undefined && s.riverLevelPct > 80) score += 45;
+  else if (s.riverLevelPct !== undefined && s.riverLevelPct > 60) score += 25;
+  if (s.humidity !== undefined && s.humidity > 85) score += 10;
   return {
     category: "flood",
     score: Math.min(100, score),
@@ -26,12 +27,13 @@ export function floodRisk(s: WeatherSignals & { riverLevelPct?: number }): RiskA
 }
 
 export function droughtRisk(s: WeatherSignals & { rainfallMmWeek?: number }): RiskAssessment {
+  if (s.rainfallMmWeek === undefined) throw new Error("Drought screening requires measured or provider-derived weekly rainfall accumulation.");
   let score = 0;
-  if ((s.rainfallMmWeek ?? 99) < 5) score += 40;
-  else if ((s.rainfallMmWeek ?? 99) < 15) score += 20;
-  if ((s.tempC ?? 0) > 36) score += 30;
-  else if ((s.tempC ?? 0) > 32) score += 15;
-  if ((s.humidity ?? 100) < 30) score += 20;
+  if (s.rainfallMmWeek < 5) score += 40;
+  else if (s.rainfallMmWeek < 15) score += 20;
+  if (s.tempC !== undefined && s.tempC > 36) score += 30;
+  else if (s.tempC !== undefined && s.tempC > 32) score += 15;
+  if (s.humidity !== undefined && s.humidity < 30) score += 20;
   return {
     category: "drought",
     score: Math.min(100, score),
@@ -42,11 +44,12 @@ export function droughtRisk(s: WeatherSignals & { rainfallMmWeek?: number }): Ri
 }
 
 export function aquacultureOxygenRisk(s: { tempC?: number; ph?: number; dissolvedO2?: number }): RiskAssessment {
+  if (s.dissolvedO2 === undefined) throw new Error("Aquaculture oxygen risk requires a measured dissolved-oxygen reading.");
   let score = 0;
-  if ((s.dissolvedO2 ?? 99) < 3) score += 60;
-  else if ((s.dissolvedO2 ?? 99) < 5) score += 30;
-  if ((s.tempC ?? 0) > 32) score += 20;
-  if ((s.ph ?? 7) < 6 || (s.ph ?? 7) > 9) score += 15;
+  if (s.dissolvedO2 < 3) score += 60;
+  else if (s.dissolvedO2 < 5) score += 30;
+  if (s.tempC !== undefined && s.tempC > 32) score += 20;
+  if (s.ph !== undefined && (s.ph < 6 || s.ph > 9)) score += 15;
   return {
     category: "aquaculture-oxygen",
     score: Math.min(100, score),
@@ -57,13 +60,13 @@ export function aquacultureOxygenRisk(s: { tempC?: number; ph?: number; dissolve
 }
 
 export function inventorySpoilageRisk(s: { humidity?: number; tempC?: number; daysStored?: number; perishability?: "low" | "med" | "high" }): RiskAssessment {
+  if (s.daysStored === undefined || !Number.isFinite(s.daysStored) || s.daysStored < 0) throw new Error("Spoilage screening requires a valid recorded storage duration.");
   let score = 0;
-  const p = s.perishability || "med";
-  const pBoost = p === "high" ? 25 : p === "med" ? 10 : 0;
+  const pBoost = s.perishability === "high" ? 25 : s.perishability === "med" ? 10 : s.perishability === "low" ? 0 : 0;
   score += pBoost;
-  if ((s.humidity ?? 0) > 75) score += 25;
-  if ((s.tempC ?? 0) > 30) score += 20;
-  if ((s.daysStored ?? 0) > 14) score += 20;
+  if (s.humidity !== undefined && s.humidity > 75) score += 25;
+  if (s.tempC !== undefined && s.tempC > 30) score += 20;
+  if (s.daysStored > 14) score += 20;
   return {
     category: "spoilage",
     score: Math.min(100, score),
