@@ -73,10 +73,8 @@ export function useGeolocation() {
       setLoading(false);
       if (deadline !== undefined) clearTimeout(deadline);
       deadline = undefined;
-      if (watchId !== undefined) {
-        navigator.geolocation.clearWatch(watchId);
-        watchId = undefined;
-      }
+      // Keep watching after the initial acquisition window. A temporary GPS
+      // or geocoding outage must not permanently disable location recovery.
     };
 
     setLoading(true);
