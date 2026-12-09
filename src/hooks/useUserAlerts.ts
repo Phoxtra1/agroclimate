@@ -68,133 +68,76 @@ function weatherEvidenceFingerprint(forecast: WeatherDay[]): string {
 // Generate multi-domain alerts from real weather data
 function generateWeatherAlerts(forecast: WeatherDay[], location: string): Alert[] {
   const alerts: Alert[] = [];
-  const dk = dateKey() + "-" + weatherEvidenceFingerprint(forecast);
-  const timeStr = "Based on latest weather feed";
-
-  if (!forecast || forecast.length === 0) return alerts;
+  if (!forecast.length) return alerts;
   const today = forecast[0];
+  const rain = typeof today.rainProb === "number" ? today.rainProb : null;
+  const humidity = typeof today.humidity === "number" ? today.humidity : null;
+  const wind = typeof today.wind === "number" ? today.wind : null;
+  const temp = typeof today.tempHigh === "number" ? today.tempHigh : null;
+  const dk = dateKey() + "-" + weatherEvidenceFingerprint(forecast);
+  const timeStr = "Based on latest provider weather feed";
 
-  // === WEATHER ===
-  if (today.rainProb > 60) {
-    alerts.push({
-      id: createAlertId("weather-rain", location, dk),
-      type: "warning",
-      title: "Heavy Rain Alert",
-      message: `${today.rainProb}% rain probability in ${location}. Prepare drainage and protect stored harvest.`,
+  if (rain !== null && rain > 60) alerts.push({
+    id: createAlertId("weather-rain", location, dk), type: "warning", title: "Heavy Rain Alert",
+    message: `${rain}% rain probability in ${location}. Prepare drainage and protect stored harvest.`,
+    time: timeStr, read: false,
+  });
+  if (temp !== null && temp > 36) alerts.push({
+    id: createAlertId("weather-heat", location, dk), type: "danger", title: "Extreme Heat Warning",
+    message: `Forecast temperatures reaching ${temp}°C in ${location}. Irrigate early morning or late evening.`,
+    time: timeStr, read: false,
+  });
+  if (wind !== null && wind > 30) alerts.push({
+    id: createAlertId("weather-wind", location, dk), type: "danger", title: "High Wind Warning",
+    message: `Forecast wind speeds of ${wind} km/h in ${location}. Secure structures and avoid aerial spraying.`,
+    time: timeStr, read: false,
+  });
+  if (humidity !== null && humidity > 80 && ((rain !== null && rain > 30) || (temp !== null && temp > 25))) alerts.push({
+    id: createAlertId("crop-fungal", location, dk), type: "warning", title: "Crop Fungal Disease Conditions",
+    message: `Provider humidity reading of ${humidity}% with warm or wet forecast conditions in ${location} may favour fungal disease. This is a risk signal, not a diagnosis.`,
+    time: timeStr, read: false,
+  });
+  if (temp !== null && temp > 34 && rain !== null && rain < 20) alerts.push({
+    id: createAlertId("crop-wilt", location, dk), type: "warning", title: "Crop Heat and Dry-Weather Stress",
+    message: `Forecast heat of ${temp}°C with ${rain}% rain probability in ${location}. Check field soil moisture before deciding on irrigation.`,
+    time: timeStr, read: false,
+  });
+  if (temp !== null && temp > 35) alerts.push({
+    id: createAlertId("livestock-heat", location, dk), type: "danger", title: "Livestock Heat Stress Conditions",
+    message: `${temp}°C forecast high in ${location}. Provide shade and reliable drinking water; monitor animals for heat stress.`,
+    time: timeStr, read: false,
+  });
+  if (wind !== null && wind > 25 && rain !== null && rain > 40) alerts.push({
+    id: createAlertId("livestock-shelter", location, dk), type: "warning", title: "Livestock Shelter Advisory",
+    message: `Forecast wind (${wind} km/h) and rain probability (${rain}%) indicate potentially unsettled weather in ${location}. Check shelter and secure enclosures.`,
+    time: timeStr, read: false,
+  });
+  if (humidity !== null && humidity < 30 && temp !== null && temp > 32) alerts.push({
+    id: createAlertId("env-fire", location, dk), type: "danger", title: "Dry and Hot Weather Conditions",
+    message: `Provider humidity reading of ${humidity}% and forecast heat of ${temp}°C in ${location}. Avoid open burning and monitor official fire warnings.`,
+    time: timeStr, read: false,
+  });
+  const rainValues = forecast.slice(0, 5).map(day => day.rainProb).filter((value): value is number => typeof value === "number");
+  if (rainValues.length >= 3) {
+    const avgRain = rainValues.reduce((sum, value) => sum + value, 0) / rainValues.length;
+    if (avgRain < 15) alerts.push({
+      id: createAlertId("env-drought", location, dk), type: "info", title: "Low Rain Probability Outlook",
+      message: `The available ${rainValues.length}-day forecast averages ${Math.round(avgRain)}% daily rain probability in ${location}. Check soil moisture and local water availability before irrigation planning.`,
       time: timeStr, read: false,
     });
   }
-
-  if (today.tempHigh > 36) {
-    alerts.push({
-      id: createAlertId("weather-heat", location, dk),
-      type: "danger",
-      title: "Extreme Heat Warning",
-      message: `Temperatures reaching ${today.tempHigh}°C in ${location}. Irrigate early morning or late evening.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  if (today.wind > 30) {
-    alerts.push({
-      id: createAlertId("weather-wind", location, dk),
-      type: "danger",
-      title: "High Wind Warning",
-      message: `Wind speeds of ${today.wind} km/h in ${location}. Secure structures and avoid aerial spraying.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  // === CROPS ===
-  // Multi-factor contextual fungal disease check: humidity > 80% AND (rainProb > 30% OR temp > 25°C)
-  if (today.humidity > 80 && (today.rainProb > 30 || today.tempHigh > 25)) {
-    alerts.push({
-      id: createAlertId("crop-fungal", location, dk),
-      type: "warning",
-      title: "Crop Fungal Disease Risk",
-      message: `High humidity (${today.humidity}%) combined with warm temps/rainfall in ${location}. Monitor crops for blight, rust, and mildew.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  if (today.tempHigh > 34 && today.rainProb < 20) {
-    alerts.push({
-      id: createAlertId("crop-wilt", location, dk),
-      type: "warning",
-      title: "Crop Wilt Stress",
-      message: `Hot dry conditions in ${location} (${today.tempHigh}°C, ${today.rainProb}% rain). Irrigate water-sensitive crops immediately.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  // === LIVESTOCK ===
-  if (today.tempHigh > 35) {
-    alerts.push({
-      id: createAlertId("livestock-heat", location, dk),
-      type: "danger",
-      title: "Livestock Heat Stress",
-      message: `${today.tempHigh}°C in ${location}. Provide shade, extra water, and reduce animal movement.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  if (today.wind > 25 && today.rainProb > 40) {
-    alerts.push({
-      id: createAlertId("livestock-shelter", location, dk),
-      type: "warning",
-      title: "Livestock Shelter Advisory",
-      message: `Storm conditions in ${location}. Move livestock to covered shelter and secure enclosures.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  // === ENVIRONMENT ===
-  if (today.humidity < 30 && today.tempHigh > 32) {
-    alerts.push({
-      id: createAlertId("env-fire", location, dk),
-      type: "danger",
-      title: "Bush Fire Risk",
-      message: `Very low humidity (${today.humidity}%) and high heat in ${location}. Avoid open burning near farmland.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  const avgRain = forecast.slice(0, 5).reduce((s, d) => s + d.rainProb, 0) / Math.min(forecast.length, 5);
-  if (avgRain < 15) {
-    alerts.push({
-      id: createAlertId("env-drought", location, dk),
-      type: "info",
-      title: "Dry Spell Advisory",
-      message: `Low rainfall expected this week in ${location} (avg ${Math.round(avgRain)}%). Plan irrigation for all crops.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  // === FLIGHT ===
-  if (today.wind > 25 || today.rainProb > 50) {
-    alerts.push({
-      id: createAlertId("flight-nofly", location, dk),
-      type: "danger",
-      title: "No-Fly Zone Precaution",
-      message: `Unsafe flight conditions in ${location}. Avoid drone and light aircraft operations.`,
-      time: timeStr, read: false,
-    });
-  }
-
-  // === GOOD CONDITIONS ===
-  if (today.rainProb > 25 && today.rainProb < 60 && today.tempHigh < 35 && today.tempHigh > 20) {
-    alerts.push({
-      id: createAlertId("crop-planting", location, dk),
-      type: "success",
-      title: "Good Planting Conditions",
-      message: `Moderate moisture and mild temperatures in ${location}. Ideal for planting or transplanting.`,
-      time: timeStr, read: false,
-    });
-  }
-
+  if ((wind !== null && wind > 25) || (rain !== null && rain > 50)) alerts.push({
+    id: createAlertId("flight-nofly", location, dk), type: "warning", title: "Weather Caution for Aerial Operations",
+    message: `Forecast wind/rain conditions in ${location} may affect drone operations. Check the aircraft limits and current aviation weather before flight.`,
+    time: timeStr, read: false,
+  });
+  if (rain !== null && rain > 25 && rain < 60 && temp !== null && temp < 35 && temp > 20) alerts.push({
+    id: createAlertId("crop-planting", location, dk), type: "info", title: "Moderate Rain Probability Outlook",
+    message: `The forecast shows ${rain}% rain probability and ${temp}°C maximum temperature in ${location}. Check field soil moisture, crop and planting guidance before planting.`,
+    time: timeStr, read: false,
+  });
   return alerts;
 }
-
 
 export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
   const { user } = useAuth();
