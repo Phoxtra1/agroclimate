@@ -41,14 +41,14 @@ function buildAlerts(forecast: WeatherDay[], isLive: boolean): ProactiveAlert[] 
   forecast.forEach((day, index) => {
     const horizon = index === 0 ? "Today" : `${day.day}, ${day.date}`;
     const confidence = confidenceFor(day, isLive);
-    if (day.rainProb >= 80) {
+    if (typeof day.rainProb === "number" && day.rainProb >= 80) {
       alerts.push({
         id: `rain-${day.isoDate ?? index}`,
         type: "Rainfall & drainage",
         severity: day.rainProb >= 90 ? "Critical" : "Warning",
         confidence,
         horizon,
-        explanation: `The forecast suggests a ${day.rainProb}% chance of rain${typeof day.rainMm === "number" ? ` and about ${day.rainMm} mm accumulation` : ""}. Saturated or low-lying fields may face increased waterlogging risk.`,
+        explanation: `The forecast suggests a ${day.rainProb}% chance of rain${typeof day.rainMm === "number" ? ` and ${day.rainMm} mm measured forecast accumulation` : ""}. Saturated or low-lying fields may face increased waterlogging risk.`,
         action: "Inspect drainage channels, protect stored produce, and monitor local conditions.",
       });
     }
@@ -63,7 +63,7 @@ function buildAlerts(forecast: WeatherDay[], isLive: boolean): ProactiveAlert[] 
         action: "Consider early irrigation, reliable shade and water access, and reduced midday field activity.",
       });
     }
-    if (day.wind >= 25) {
+    if (typeof day.wind === "number" && day.wind >= 25) {
       alerts.push({
         id: `wind-${day.isoDate ?? index}`,
         type: "Wind operations",
@@ -74,7 +74,7 @@ function buildAlerts(forecast: WeatherDay[], isLive: boolean): ProactiveAlert[] 
         action: "Secure exposed equipment and reassess spraying or flight plans near the forecast period.",
       });
     }
-    if (day.humidity >= 85 && day.tempHigh >= 28) {
+    if (typeof day.humidity === "number" && day.humidity >= 85 && day.tempHigh >= 28) {
       alerts.push({
         id: `humidity-${day.isoDate ?? index}`,
         type: "Crop disease conditions",
