@@ -15,6 +15,13 @@ export function useSatelliteWeather(lat: number, lon: number) {
     let request = 0;
     let inFlight = false;
     let nextFetchAt = 0;
+    const validCoordinates = Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+    if (!validCoordinates) {
+      setEvidence(null);
+      setError("Select a verified GPS location or map point before requesting weather.");
+      setLoading(false);
+      return () => { active = false; };
+    }
     const key = `${lat},${lon}`;
     setEvidence(cache.get(key) ?? null);
     setError("");
