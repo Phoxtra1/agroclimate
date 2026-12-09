@@ -54,7 +54,7 @@ function createAlertId(prefix: string, location: string, date: string) {
 
 function weatherEvidenceFingerprint(forecast: WeatherDay[]): string {
   const evidence = forecast.slice(0, 3).map((day) => [
-    day.isoDate, day.tempHigh, day.tempLow, day.rainProb, day.rainMm,
+    day.tempHigh, day.tempLow, day.rainProb, day.rainMm,
     day.humidity, day.wind, day.weatherCode,
   ].join(":")).join("|");
   let hash = 2166136261;
