@@ -5,6 +5,7 @@ import { Alert } from "@/data/mock-data";
 import { WeatherDay } from "@/data/mock-data";
 import { getActiveProvider } from "@/lib/aiProviders/registry";
 import { AIAlertAdvisory } from "@/lib/aiProviders/index";
+import { weatherIsCurrent } from "@/lib/weatherAvailability";
 
 interface UserAlertState {
   alert_id: string;
@@ -181,85 +182,6 @@ function generateWeatherAlerts(forecast: WeatherDay[], location: string): Alert[
   return alerts;
 }
 
-function generateMockAlertsAdvisory(location: string, forecast: WeatherDay[]): AIAlertAdvisory[] {
-  const categories: ("weather" | "crop" | "livestock" | "aquaculture" | "environment" | "flight")[] = [
-    "weather", "crop", "livestock", "environment", "flight"
-  ];
-  if (!forecast || forecast.length === 0) return [];
-  const today = forecast[0];
-
-  return categories.map((cat) => {
-    let score = 20;
-    let level: "low" | "moderate" | "high" | "critical" = "low";
-    let diseaseRisk = "None";
-    let disasterWarning = "None";
-    let advice = "Conditions are normal. Maintain standard routines.";
-    const alerts: any[] = [];
-
-    if (cat === "weather") {
-      score = today.rainProb;
-      if (score > 70) {
-        level = "critical";
-        disasterWarning = "Heavy storms expected. Flood risk in low-lying fields.";
-        advice = "Ensure all drainage paths are cleared of debris. Secure field equipment.";
-        alerts.push({ title: "Precipitation Spike", message: "Extreme precipitation probability detected in forecast.", type: "danger" });
-      } else if (score > 40) {
-        level = "moderate";
-        advice = "Monitor weather reports. Soil moisture levels are rising.";
-        alerts.push({ title: "Showers expected", message: "Light to moderate showers likely today.", type: "warning" });
-      }
-    } else if (cat === "crop") {
-      score = today.humidity > 80 ? 65 : 25;
-      if (score > 60) {
-        level = "high";
-        diseaseRisk = "Fungal Spore / Blight Risk";
-        advice = "Check leaf undersides for rust spots. Avoid overhead irrigation to reduce humidity.";
-        alerts.push({ title: "Fungal Spore Threat", message: "Humid air triggers elevated risk for mildew and rust.", type: "warning" });
-      }
-    } else if (cat === "livestock") {
-      score = today.tempHigh > 34 ? 80 : 30;
-      if (score > 70) {
-        level = "high";
-        diseaseRisk = "Heat Stress / Pneumonia Risk";
-        advice = "Provide continuous fresh water and verify shade canopy integrity.";
-        alerts.push({ title: "Thermal Index Alert", message: "High heat index creates heat stress risk.", type: "danger" });
-      }
-    } else if (cat === "aquaculture") {
-      score = today.tempHigh > 32 ? 60 : 25;
-      if (score > 50) {
-        level = "moderate";
-        diseaseRisk = "Algal Bloom Risk";
-        advice = "Aerate ponds during the early morning hours when dissolved oxygen is lowest.";
-        alerts.push({ title: "Dissolved Oxygen Warning", message: "Elevated temperatures decrease oxygen solubility.", type: "warning" });
-      }
-    } else if (cat === "environment") {
-      score = Math.min(100, Math.max(0, (100 - today.humidity) + (today.tempHigh * 0.5)));
-      if (score > 75) {
-        level = "high";
-        disasterWarning = "Bush Fire Alert";
-        advice = "Maintain dry buffer zones around greenhouses and barns. Avoid outdoor burning.";
-        alerts.push({ title: "Flammable Vegetation Warning", message: "Arid soils and low humidity elevate fire risk.", type: "danger" });
-      }
-    } else if (cat === "flight") {
-      score = today.wind > 25 ? 70 : 15;
-      if (score > 60) {
-        level = "high";
-        advice = "Drone spraying operations should be grounded until wind speed drops below 20 km/h.";
-        alerts.push({ title: "Wind Shear Risk", message: "Gust velocities exceed drone landing safety guidelines.", type: "warning" });
-      }
-    }
-
-    return {
-      category: cat,
-      score,
-      level,
-      diseaseRisk,
-      disasterWarning,
-      advice,
-      proactiveAlerts: alerts.length > 0 ? alerts : [{ title: `${cat} status stable`, message: `All metrics are within target thresholds.`, type: "success" }]
-    };
-  });
-}
 
 export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
   const { user } = useAuth();
@@ -270,38 +192,30 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const fetchAiAdvisory = useCallback(async (force = false) => {
-    if (!forecast || forecast.length === 0 || !location) { setAiAdvisory(null); return; }
-    
-    const cacheKey = `agroclimate_ai_alerts_${location.replace(/[^a-zA-Z]/g, "").toLowerCase()}`;
-    if (!force) {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (Date.now() - parsed.timestamp < 4 * 60 * 60 * 1000) {
-            setAiAdvisory(parsed.advisory);
-            return;
-          }
-        } catch { /* bad cache */ }
-      }
+  const fetchAiAdvisory = useCallback(async () => {
+    // Never generate or display an advisory from cached, stale, sample, or undated weather.
+    if (!forecast?.length || !location || !weatherIsCurrent(forecast)) {
+      setAiAdvisory(null);
+      setAiError(null);
+      setIsAiLoading(false);
+      return;
     }
 
     setIsAiLoading(true);
     setAiError(null);
+    setAiAdvisory(null);
     try {
       const provider = getActiveProvider();
       const data = await provider.generateAlertsAdvisory(location, forecast);
-      if (Array.isArray(data) && data.length > 0) {
-        setAiAdvisory(data);
-        sessionStorage.setItem(cacheKey, JSON.stringify({ advisory: data, timestamp: Date.now() }));
-      } else {
-        throw new Error("No data returned from AI provider");
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error("Dipa returned no evidence-based advisory for the current weather observation.");
       }
-    } catch (err: any) {
-      console.warn("AI Alerts Advisory query failed, relying on rule-based engine fallback:", err);
-      // Clean fallback to ensure the advisory is populated even if AI call fails
-      setAiAdvisory(generateMockAlertsAdvisory(location, forecast));
+      setAiAdvisory(data);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Dipa weather analysis is unavailable.";
+      console.warn("Dipa weather advisory unavailable; no synthetic advisory will be substituted:", err);
+      setAiAdvisory(null);
+      setAiError(message);
     } finally {
       setIsAiLoading(false);
     }
@@ -337,6 +251,7 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     if (!forecast || !location) return;
 
+    if (!weatherIsCurrent(forecast)) return;
     const dynamicAlerts = generateWeatherAlerts(forecast, location);
     const critical = dynamicAlerts.filter(a => a.type === "danger");
     critical.forEach(a => {
@@ -353,7 +268,9 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
   const getState = (alertId: string) =>
     alertStates.find((s) => s.alert_id === alertId);
 
-  const dynamicAlerts = generateWeatherAlerts(forecast || [], location || "Your area");
+  const dynamicAlerts = forecast && weatherIsCurrent(forecast)
+    ? generateWeatherAlerts(forecast, location || "Your area")
+    : [];
 
   // Fetch disaster_alerts from DB
   const [dbAlerts, setDbAlerts] = useState<Alert[]>([]);
@@ -407,7 +324,7 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
   }, [user]);
 
   const aiAlerts = useMemo(() => {
-    if (!aiAdvisory || !forecast?.length) return [];
+    if (!aiAdvisory || !forecast?.length || !weatherIsCurrent(forecast)) return [];
     const list: Alert[] = [];
     aiAdvisory.forEach((adv) => {
       adv.proactiveAlerts.forEach((pa, idx) => {
