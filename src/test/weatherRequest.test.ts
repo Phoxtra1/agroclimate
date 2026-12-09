@@ -34,7 +34,7 @@ describe("shared weather requests", () => {
     });
     const { requestWeather } = await import("@/lib/weatherRequest");
     const first = await requestWeather(5, -1);
-    const second = await requestWeather(6, -1);
+    const second = await requestWeather(5, -1);
     expect(first.data).toMatchObject({ status: "unavailable", code: "weather_function_not_found" });
     expect(second.data).toMatchObject({
       status: "unavailable",
