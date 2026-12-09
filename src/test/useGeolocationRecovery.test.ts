@@ -79,13 +79,13 @@ describe("GPS acquisition and continuous live updates", () => {
     await act(async () => { success(fix()); });
     expect(result.current.position.districtVerified).toBe(true);
   });
-  it("ends initial acquisition after 60 seconds without substituting a default location", () => {
+  it("keeps watching after 60 seconds without substituting a default location", () => {
     const { result } = renderHook(() => useGeolocation());
     act(() => vi.advanceTimersByTime(60_000));
     expect(result.current.loading).toBe(false);
     expect(result.current.position.lat).toBeNaN();
     expect(result.current.position.districtVerified).toBe(false);
-    expect(clear).toHaveBeenCalledWith(7);
+    expect(clear).not.toHaveBeenCalled();
   });
   it("rejects stale fixes even when they report precise accuracy", async () => {
     const { result } = renderHook(() => useGeolocation());
