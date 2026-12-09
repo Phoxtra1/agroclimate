@@ -20,7 +20,7 @@ export function TodayWeather({ weather }: { weather: WeatherDay }) {
       <div className="mt-4 flex gap-4 text-sm">
         <div className="flex items-center gap-1">
           <span>💧</span>
-          <span>Rain: {weather.rainProb}%</span>
+          <span>Rain: {typeof weather.rainProb === "number" ? `${weather.rainProb}%` : "Unavailable"}</span>
         </div>
         <div className="flex items-center gap-1">
           <span>🌡️</span>
@@ -28,7 +28,7 @@ export function TodayWeather({ weather }: { weather: WeatherDay }) {
         </div>
         <div className="flex items-center gap-1">
           <span>💨</span>
-          <span>{weather.wind} km/h</span>
+          <span>{typeof weather.wind === "number" ? `${weather.wind} km/h` : "Unavailable"}</span>
         </div>
       </div>
     </div>
@@ -46,7 +46,7 @@ export function ForecastRow({ day }: { day: WeatherDay }) {
       <div className="text-right text-sm">
         <p className="font-semibold text-sm">{day.tempHigh}° / {day.tempLow}°</p>
         <p className="text-muted-foreground text-xs flex items-center gap-1 justify-end">
-          <span className="text-sky-400">💧</span> {day.rainProb}%
+          <span className="text-sky-400">💧</span> {typeof day.rainProb === "number" ? `${day.rainProb}%` : "Unavailable"}
         </p>
       </div>
     </div>
