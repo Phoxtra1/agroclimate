@@ -491,7 +491,7 @@ export function useUserAlerts(forecast?: WeatherDay[], location?: string) {
     isAiLoading,
     aiAdvisory,
     aiError,
-    refreshAiAdvisory: () => fetchAiAdvisory(true),
+    refreshAiAdvisory: () => fetchAiAdvisory(),
     markRead,
     dismiss,
     markUnread,
