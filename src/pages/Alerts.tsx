@@ -651,7 +651,7 @@ export default function Alerts() {
                 </div>
                 
                 <div className="text-[10px] text-muted-foreground pt-1 border-t border-border/50">
-                  • Select any category filter above to unlock deep, localized disease predictions and proactive farmer guidance for that sector.
+                  • Dipa advisories are generated only from current provider weather evidence. Field disease, soil, water, and air-quality conditions require direct measurements before they can be assessed.
                 </div>
               </div>
             )}
