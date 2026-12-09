@@ -24,7 +24,7 @@ describe("AgroForecast input validation", () => {
 });
 
 describe("AgroForecast metric provenance and units", () => {
-  it("marks derived soil metrics as estimated and converts provider wind speed to km/h", () => {
+  it("preserves only provider measurements and does not invent soil or evapotranspiration data", () => {
     const day = mapTomorrowToWeatherDay({
       time: "2026-11-20T00:00:00Z",
       values: {
@@ -40,9 +40,12 @@ describe("AgroForecast metric provenance and units", () => {
 
     expect(day.wind).toBe(18);
     expect(day.rainSource).toBe("provider");
-    expect(day.evapotranspirationSource).toBe("estimated");
-    expect(day.soilMoistureSource).toBe("estimated");
-    expect(day.soilTemperatureSource).toBe("estimated");
+    expect(day.evapotranspiration).toBeUndefined();
+    expect(day.evapotranspirationSource).toBeUndefined();
+    expect(day.soilMoisture).toBeUndefined();
+    expect(day.soilMoistureSource).toBeUndefined();
+    expect(day.soilTemperature).toBeUndefined();
+    expect(day.soilTemperatureSource).toBeUndefined();
   });
 
   it("marks provider soil and ET fields as provider-derived", () => {
@@ -69,6 +72,19 @@ describe("AgroForecast metric provenance and units", () => {
 
   it("does not turn incomplete realtime payloads into plausible weather", () => {
     expect(mapRealtimeToWeatherDay({ data: { values: { humidity: 80 } } })).toBeNull();
+  });
+
+  it("leaves missing realtime humidity, wind and rainfall probability unavailable", () => {
+    const day = mapRealtimeToWeatherDay({ data: { time: "2026-11-20T15:00:00Z", values: { temperature: 31 } } });
+    expect(day?.humidity).toBeUndefined();
+    expect(day?.wind).toBeUndefined();
+    expect(day?.rainProb).toBeUndefined();
+    expect(day?.rainMm).toBeUndefined();
+    expect(day?.soilMoisture).toBeUndefined();
+  });
+
+  it("rejects daily mean temperature when maximum and minimum forecasts are missing", () => {
+    expect(isUsableDailyForecast({ time: "2026-11-20T00:00:00Z", values: { temperature: 29 } })).toBe(false);
   });
 
   it("bounds deterministic agro estimates and uses provider rainfall when supplied", () => {
