@@ -1,6 +1,6 @@
 export const KEY_REJECTED_MESSAGE = "The weather API key was rejected by Tomorrow.io. Please submit a valid weather API key again.";
 export const KEY_MISSING_MESSAGE = "No weather API key is set. Please submit your Tomorrow.io weather API key.";
-const FRESH_MS = 15 * 60 * 1000;
+const FRESH_MS = 5 * 60 * 1000;
 const STALE_MS = 6 * 60 * 60 * 1000;
 
 interface ProviderFailure {
