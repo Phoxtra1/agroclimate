@@ -91,11 +91,11 @@ export default function Dashboard() {
               Today's Weather
             </h2>
           </div>
-          {forecast[0] ? (
-            <TodayWeather weather={forecast[0]} />
+          {usableForecast[0] ? (
+            <TodayWeather weather={usableForecast[0]} />
           ) : (
             <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-              Current temperature and rainfall are unavailable. Refresh when your connection returns.
+              A verified current weather observation is unavailable. Cached or partial data is not being presented as current weather. Refresh when the provider connection is restored.
             </div>
           )}
           {usableForecast[0] && <AdvisoryCard {...dynamicAdvisory} />}
@@ -107,7 +107,7 @@ export default function Dashboard() {
             <div>
               <h2 className="font-bold text-base">7-Day Forecast</h2>
               <p className="text-xs text-muted-foreground">
-                Updated {lastUpdated ? lastUpdated.toLocaleString() : "when live data becomes available"}
+                {isLive ? "Live provider forecast" : source === "cache" ? "Cached forecast · not current" : "Waiting for live provider data"} · {lastUpdated ? lastUpdated.toLocaleString() : "no successful update"}
               </p>
             </div>
             <div className="flex items-center gap-1">
