@@ -217,7 +217,7 @@ export default function Dashboard() {
 // Helper functions (remain unchanged)
 function getDynamicAction(weather: any): string {
   if (!weather) return "Check crops";
-  if (weather.rainProb > 60) return "Prepare drainage";
+  if (typeof weather.rainProb === "number" && weather.rainProb > 60) return "Prepare drainage";
   return "Inspect fields";
 }
 
