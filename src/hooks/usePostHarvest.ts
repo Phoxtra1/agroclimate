@@ -17,6 +17,12 @@ export interface HarvestEntry {
   notes: string | null;
   photos: string[] | null;
   risk_override: string | null;
+  latest_storage_observation?: {
+    temperature_c: number;
+    humidity_pct: number;
+    observed_at: string;
+    received_at: string;
+  } | null;
   created_at: string;
   updated_at: string;
 }
@@ -29,14 +35,20 @@ export function computeRisk(entry: Pick<HarvestEntry, "harvest_date" | "storage_
   level: RiskLevel;
   days: number;
   message: string;
+  storageObservation: HarvestEntry["latest_storage_observation"];
+  storageObservationFresh: boolean;
 } {
   const days = Math.max(
     0,
     Math.floor((Date.now() - new Date(entry.harvest_date).getTime()) / 86_400_000),
   );
 
+  const observation = entry.latest_storage_observation ?? null;
+  const observedAt = observation ? Date.parse(observation.observed_at) : NaN;
+  const observationAge = Date.now() - observedAt;
+  const storageObservationFresh = Number.isFinite(observedAt) && observationAge >= -5 * 60_000 && observationAge <= 30 * 60_000;
   if (entry.risk_override === "safe" || entry.risk_override === "warning" || entry.risk_override === "danger") {
-    return { level: entry.risk_override as RiskLevel, days, message: messageFor(entry.risk_override as RiskLevel, days) };
+    return { level: entry.risk_override as RiskLevel, days, message: messageFor(entry.risk_override as RiskLevel, days), storageObservation: observation, storageObservationFresh };
   }
 
   const method = (entry.storage_method || "").toLowerCase();
@@ -53,7 +65,7 @@ export function computeRisk(entry: Pick<HarvestEntry, "harvest_date" | "storage_
   if (days > warnMax) level = "danger";
   else if (days > safeMax) level = "warning";
 
-  return { level, days, message: messageFor(level, days) };
+  return { level, days, message: messageFor(level, days), storageObservation: observation, storageObservationFresh };
 }
 
 function messageFor(level: RiskLevel, days: number): string {
@@ -85,7 +97,34 @@ export function usePostHarvest() {
         .order("harvest_date", { ascending: false });
       if (version !== requestVersion.current || userId !== currentUserId.current) return;
       if (error) throw error;
-      setEntries((data as unknown as HarvestEntry[]) || []);
+      const loadedEntries = (data as unknown as HarvestEntry[]) || [];
+      const entryIds = loadedEntries.map((entry) => entry.id);
+      if (entryIds.length === 0) {
+        setEntries([]);
+      } else {
+        const { data: observations, error: observationError } = await supabase
+          .from("post_harvest_station_observations" as any)
+          .select("harvest_entry_id,temperature_c,humidity_pct,observed_at,received_at")
+          .eq("user_id", userId)
+          .in("harvest_entry_id", entryIds)
+          .order("observed_at", { ascending: false });
+        if (version !== requestVersion.current || userId !== currentUserId.current) return;
+        if (observationError) console.warn("[PostHarvest] Could not load linked storage sensor readings", observationError);
+        const latestByEntry = new Map<string, NonNullable<HarvestEntry["latest_storage_observation"]>>();
+        for (const reading of observations || []) {
+          const entryId = reading.harvest_entry_id as string | null;
+          if (entryId && !latestByEntry.has(entryId)) latestByEntry.set(entryId, {
+            temperature_c: Number(reading.temperature_c),
+            humidity_pct: Number(reading.humidity_pct),
+            observed_at: String(reading.observed_at),
+            received_at: String(reading.received_at),
+          });
+        }
+        setEntries(loadedEntries.map((entry) => ({
+          ...entry,
+          latest_storage_observation: latestByEntry.get(entry.id) ?? null,
+        })));
+      }
     } catch (error) {
       if (version === requestVersion.current && userId === currentUserId.current) {
         setEntries([]);
