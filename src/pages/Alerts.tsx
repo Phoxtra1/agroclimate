@@ -635,8 +635,17 @@ export default function Alerts() {
                     ))
                   ) : (
                     <div className="text-center py-6 text-[11px] text-muted-foreground">
-                      <Sparkles className="h-5 w-5 mx-auto mb-2 text-primary animate-pulse" />
-                      Click "Analyze with Dipa" above to load real-time alerts.
+                      <Sparkles className="h-5 w-5 mx-auto mb-2 text-primary" />
+                      {weatherLoading
+                        ? "Waiting for the current weather feed…"
+                        : weatherError
+                          ? "Weather data is unavailable. No new weather-based advisory can be generated."
+                          : aiError
+                            ? "Dipa analysis is unavailable. No synthetic advisory has been substituted."
+                            : !forecast.length
+                              ? "A verified live weather reading is required before analysis."
+                              : "No evidence-supported advisory is available for the current readings."}
+                      {aiError && <p className="mt-2 text-warning">{aiError}</p>}
                     </div>
                   )}
                 </div>
